@@ -1,6 +1,7 @@
 package org.dodds.nfrapi.authentication;
 
 import jakarta.servlet.FilterChain;
+import org.apache.naming.factory.SendMailFactory;
 import org.dodds.nfrapi.users.Role;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -37,11 +38,13 @@ class JwtAuthenticationFilterTest {
     @Test
     void shouldAuthenticateValidToken() throws Exception {
         var userId = UUID.randomUUID();
-        var userPrincipal = new UserPrincipal(userId);
+        var email = "test.user@domain.com";
+        var userPrincipal = new UserPrincipal(userId, email);
         var jwt = mock(Jwt.class);
 
         when(jwt.isExpired()).thenReturn(false);
         when(jwt.getUserId()).thenReturn(userId);
+        when(jwt.getEmail()).thenReturn(email);
         when(jwt.getRole()).thenReturn(Role.ADMIN);
         when(jwtService.parseToken("abc")).thenReturn(jwt);
 

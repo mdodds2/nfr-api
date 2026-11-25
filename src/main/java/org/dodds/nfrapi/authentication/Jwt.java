@@ -32,6 +32,8 @@ public class Jwt {
         return Role.valueOf(claims.get("role").toString());
     }
 
+    public String getEmail() { return claims.get("email").toString(); }
+
     public UUID getOrgId() {
         String orgId = claims.get("orgId", String.class);
         return orgId == null ? null : UUID.fromString(orgId);

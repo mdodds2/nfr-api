@@ -127,7 +127,8 @@ public class AuthServiceTest {
     @Test
     void shouldGetCurrentUser() {
         var userId = UUID.randomUUID();
-        var principal = new UserPrincipal(userId);
+        var email = "test.user@domain.com";
+        var principal = new UserPrincipal(userId, email);
         var user = User.builder().id(userId).build();
         var auth = new UsernamePasswordAuthenticationToken(principal, null, List.of());
 
