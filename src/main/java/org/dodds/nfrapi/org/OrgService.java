@@ -1,8 +1,6 @@
 package org.dodds.nfrapi.org;
 
 import lombok.RequiredArgsConstructor;
-import org.dodds.nfrapi.users.User;
-import org.dodds.nfrapi.users.UserNotFoundException;
 import org.dodds.nfrapi.users.UserRepository;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;

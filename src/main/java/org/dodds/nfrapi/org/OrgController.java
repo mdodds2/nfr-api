@@ -3,7 +3,6 @@ package org.dodds.nfrapi.org;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
-import org.dodds.nfrapi.authentication.Jwt;
 import org.dodds.nfrapi.authentication.UserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
