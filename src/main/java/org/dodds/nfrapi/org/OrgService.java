@@ -1,7 +1,9 @@
 package org.dodds.nfrapi.org;
 
 import lombok.RequiredArgsConstructor;
+import org.dodds.nfrapi.email.EmailService;
 import org.dodds.nfrapi.users.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -16,12 +18,16 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class OrgService {
 
+    @Value("${app.frontend-url}")
+    private String frontendUrl;
+
     private final OrgRepository orgRepository;
     private final OrgMembershipRepository membershipRepository;
     private final UserRepository userRepository;
     private final OrgMapper orgMapper;
     private final OrgMembershipMapper membershipMapper;
     private final InvitationService invitationService;
+    private final EmailService emailService;
 
     public OrgDto getOrganization(UUID orgId, UUID userId) {
         if (!membershipRepository.existsByOrganizationIdAndUserId(orgId, userId)) {
@@ -65,7 +71,9 @@ public class OrgService {
                     .orgId(orgId)
                     .orgRole(request.getOrgRole())
                     .build();
-            invitationService.createInvitation(inviteRequest, callerEmail.toLowerCase());
+            var token = invitationService.createInvitation(inviteRequest, callerEmail.toLowerCase(Locale.ROOT));
+            var org = orgRepository.findById(orgId).orElseThrow(OrganizationNotFoundException::new);
+            emailService.sendInvitation(email, org.getName(), frontendUrl + "/invite?token=" + token);
             return AddMemberResult.builder()
                     .status(AddMemberResult.ResponseStatus.INVITED)
                     .email(email)

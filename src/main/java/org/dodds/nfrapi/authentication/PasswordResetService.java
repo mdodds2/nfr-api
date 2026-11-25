@@ -1,20 +1,22 @@
 package org.dodds.nfrapi.authentication;
 
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.dodds.nfrapi.common.TokenHasher;
 import org.dodds.nfrapi.email.EmailService;
 import org.dodds.nfrapi.users.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 
-@AllArgsConstructor
+@RequiredArgsConstructor
 @Service
 public class PasswordResetService {
 
-    private static final String RESET_URL = "http://localhost:5173/reset-password";
+    @Value("${app.frontend-url}")
+    private String frontendUrl;
 
     private final UserRepository userRepository;
     private final EmailService emailService;
@@ -34,7 +36,7 @@ public class PasswordResetService {
 
             tokenRepository.deleteByUserId(user.getId());
             tokenRepository.save(token);
-            emailService.sendPasswordReset(user.getEmail(), RESET_URL + "?token=" + rawToken);
+            emailService.sendPasswordReset(user.getEmail(), frontendUrl + "/reset-password?token=" + rawToken);
         });
     }
 

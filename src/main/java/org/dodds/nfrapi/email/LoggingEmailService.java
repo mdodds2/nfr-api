@@ -10,4 +10,10 @@ public class LoggingEmailService implements EmailService {
     public void sendPasswordReset(String to, String resetLink) {
         log.info("[EMAIL STUB] Password reset for {}: {}", to, resetLink);
     }
+
+    @Override
+    public void sendInvitation(String email, String orgName, String link) {
+        log.info("[EMAIL STUB] Org invite for {}: {}: {}", email, orgName, link);
+    }
+
 }

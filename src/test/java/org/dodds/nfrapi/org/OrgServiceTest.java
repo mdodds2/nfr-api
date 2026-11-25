@@ -1,5 +1,6 @@
 package org.dodds.nfrapi.org;
 
+import org.dodds.nfrapi.email.EmailService;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
@@ -10,6 +11,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +27,9 @@ class OrgServiceTest {
 
     @Mock
     InvitationService invitationService;
+
+    @Mock
+    EmailService emailService;
 
     @Mock
     OrgRepository orgRepository;
@@ -382,7 +387,14 @@ class OrgServiceTest {
         // Arrange
         var orgId = UUID.randomUUID();
         var callerId = UUID.randomUUID();
-        var callerEmail = "test.user@domain.com";
+        var callerEmail = "test.admin@domain.com";
+        ReflectionTestUtils.setField(orgService, "frontendUrl", "http://localhost:5173");
+
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Org")
+                .slug("test-org")
+                .build();
 
         var request = AddMemberToOrgRequest.builder()
                 .email("test.user@domain.com")
@@ -391,7 +403,7 @@ class OrgServiceTest {
 
         var addMemberResult = AddMemberResult.builder()
                 .status(AddMemberResult.ResponseStatus.INVITED)
-                .email(callerEmail)
+                .email("test.user@domain.com")
                 .build();
 
         var inviteRequest = CreateInvitationRequest.builder()
@@ -400,8 +412,9 @@ class OrgServiceTest {
                 .orgRole(OrgRole.MEMBER)
                 .build();
 
-        when(orgRepository.existsById(orgId)).thenReturn(true);
         when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.empty());
+        when(orgRepository.existsById(orgId)).thenReturn(true);
+        when(orgRepository.findById(orgId)).thenReturn(Optional.of(org));
         when(invitationService.createInvitation(inviteRequest, callerEmail.toLowerCase())).thenReturn("TOKEN");
 
         // Act
@@ -409,6 +422,7 @@ class OrgServiceTest {
 
         // Assert
         assertThat(result).isEqualTo(addMemberResult);
+        verify(emailService).sendInvitation("test.user@domain.com", "Test Org", "http://localhost:5173/invite?token=TOKEN");
     }
 
     @Test
