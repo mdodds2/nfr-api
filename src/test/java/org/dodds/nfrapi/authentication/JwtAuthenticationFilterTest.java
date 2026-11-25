@@ -1,7 +1,6 @@
 package org.dodds.nfrapi.authentication;
 
 import jakarta.servlet.FilterChain;
-import org.apache.naming.factory.SendMailFactory;
 import org.dodds.nfrapi.users.Role;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

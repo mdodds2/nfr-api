@@ -1,7 +1,5 @@
 package org.dodds.nfrapi.authentication;
 
-import org.dodds.nfrapi.org.OrgMembership;
-import org.dodds.nfrapi.org.OrgRole;
 import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
 import org.junit.jupiter.api.AfterEach;
