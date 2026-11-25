@@ -1,6 +1,7 @@
 package org.dodds.nfrapi.org;
 
 import lombok.RequiredArgsConstructor;
+import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserNotFoundException;
 import org.dodds.nfrapi.users.UserRepository;
 import org.springframework.data.domain.Sort;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @RequiredArgsConstructor
@@ -21,6 +23,7 @@ public class OrgService {
     private final UserRepository userRepository;
     private final OrgMapper orgMapper;
     private final OrgMembershipMapper membershipMapper;
+    private final InvitationService invitationService;
 
     public OrgDto getOrganization(UUID orgId, UUID userId) {
         if (!membershipRepository.existsByOrganizationIdAndUserId(orgId, userId)) {
@@ -52,10 +55,26 @@ public class OrgService {
     }
 
     @Transactional
-    public OrgMemberDto addMemberToOrganizationByEmail(UUID orgId, UUID callerId, boolean isAdmin, AddMemberToOrgRequest request) {
+    public AddMemberResult addMemberToOrganizationByEmail(UUID orgId, UUID callerId, String callerEmail, boolean isAdmin, AddMemberToOrgRequest request) {
         requireOrgAccess(orgId, callerId, isAdmin);
 
-        var user = userRepository.findByEmail(request.getEmail()).orElseThrow(UserNotFoundException::new);
+        var email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+
+        var existing = userRepository.findByEmail(email);
+        if(existing.isEmpty()) {
+            var inviteRequest = CreateInvitationRequest.builder()
+                    .email(email)
+                    .orgId(orgId)
+                    .orgRole(request.getOrgRole())
+                    .build();
+            invitationService.createInvitation(inviteRequest, callerEmail.toLowerCase());
+            return AddMemberResult.builder()
+                    .status(AddMemberResult.ResponseStatus.INVITED)
+                    .email(email)
+                    .build();
+        }
+
+        var user = existing.get();
         var org = orgRepository.getReferenceById(orgId);
         if (membershipRepository.existsByOrganizationIdAndUserId(orgId, user.getId())) {
             throw new UserExistsInOrganizationException();
@@ -67,7 +86,11 @@ public class OrgService {
                         .organization(org)
                         .build();
         var saved = membershipRepository.save(orgMembership);
-        return membershipMapper.toMemberDto(saved);
+        return AddMemberResult.builder()
+                .status(AddMemberResult.ResponseStatus.ADDED)
+                .email(email)
+                .member(membershipMapper.toMemberDto(saved))
+                .build();
     }
 
     @Transactional

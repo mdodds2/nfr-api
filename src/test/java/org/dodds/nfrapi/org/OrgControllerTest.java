@@ -31,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public class OrgControllerTest {
 
     private UUID userId;
+    private String userEmail;
 
     @Autowired
     MockMvc mockMvc;
@@ -47,6 +48,7 @@ public class OrgControllerTest {
     @BeforeEach
     void setUp() {
         userId = UUID.randomUUID();
+        userEmail = "test.user@domain.com";
         loginAs(Role.USER);
     }
     
@@ -181,15 +183,22 @@ public class OrgControllerTest {
                         .orgRole(OrgRole.MEMBER)
                         .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, true, request)).thenReturn(memberDto);
+        var addMemberResult = AddMemberResult.builder()
+                .status(AddMemberResult.ResponseStatus.ADDED)
+                .email("test.user@domain.com")
+                .member(memberDto)
+                .build();
+
+        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail,true, request)).thenReturn(addMemberResult);
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.userId").value(memberDto.getUserId().toString()))
-                .andExpect(jsonPath("$.name").value(memberDto.getName()))
-                .andExpect(jsonPath("$.email").value(memberDto.getEmail()));
+                .andExpect(jsonPath("$.status").value(addMemberResult.getStatus().toString()))
+                .andExpect(jsonPath("$.member.userId").value(memberDto.getUserId().toString()))
+                .andExpect(jsonPath("$.member.name").value(memberDto.getName()))
+                .andExpect(jsonPath("$.member.email").value(memberDto.getEmail()));
     }
 
     @Test
@@ -208,15 +217,22 @@ public class OrgControllerTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, false, request)).thenReturn(memberDto);
+        var addMemberResult = AddMemberResult.builder()
+                .status(AddMemberResult.ResponseStatus.ADDED)
+                .email("test.user@domain.com")
+                .member(memberDto)
+                .build();
+
+        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenReturn(addMemberResult);
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.userId").value(memberDto.getUserId().toString()))
-                .andExpect(jsonPath("$.name").value(memberDto.getName()))
-                .andExpect(jsonPath("$.email").value(memberDto.getEmail()));
+                .andExpect(jsonPath("$.status").value(addMemberResult.getStatus().toString()))
+                .andExpect(jsonPath("$.member.userId").value(memberDto.getUserId().toString()))
+                .andExpect(jsonPath("$.member.name").value(memberDto.getName()))
+                .andExpect(jsonPath("$.member.email").value(memberDto.getEmail()));
     }
 
     @Test
@@ -228,7 +244,7 @@ public class OrgControllerTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, false, request)).thenThrow(new UserNotFoundException());
+        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenThrow(new UserNotFoundException());
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -245,7 +261,7 @@ public class OrgControllerTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, false, request)).thenThrow(new UserExistsInOrganizationException());
+        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenThrow(new UserExistsInOrganizationException());
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -262,7 +278,7 @@ public class OrgControllerTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, false, request)).thenThrow(new AccessDeniedException("Current user is not an ORG_ADMIN"));
+        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenThrow(new AccessDeniedException("Current user is not an ORG_ADMIN"));
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -454,7 +470,7 @@ public class OrgControllerTest {
     private void loginAs(Role role) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
-                        new UserPrincipal(userId),
+                        new UserPrincipal(userId, userEmail),
                         null,
                         List.of(new SimpleGrantedAuthority("ROLE_" + role.toString()))
                 )

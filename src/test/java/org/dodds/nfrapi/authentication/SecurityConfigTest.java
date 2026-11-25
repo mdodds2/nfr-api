@@ -65,7 +65,7 @@ class SecurityConfigTest {
 
     private UsernamePasswordAuthenticationToken getTestAuthToken(String role) {
         return new UsernamePasswordAuthenticationToken(
-                new UserPrincipal(UUID.randomUUID()),
+                new UserPrincipal(UUID.randomUUID(), "test.user@domain.com"),
                 null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + role))
         );

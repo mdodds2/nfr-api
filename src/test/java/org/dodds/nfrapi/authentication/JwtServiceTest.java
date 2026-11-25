@@ -1,8 +1,5 @@
 package org.dodds.nfrapi.authentication;
 
-import org.dodds.nfrapi.org.OrgMembership;
-import org.dodds.nfrapi.org.OrgRole;
-import org.dodds.nfrapi.org.Organization;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.User;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,8 +23,8 @@ class JwtServiceTest {
 
         user = User.builder()
                 .id(UUID.randomUUID())
-                .name("Mike")
-                .email("mike@example.com")
+                .name("Test User")
+                .email("test.user@example.com")
                 .role(Role.USER)
                 .build();
     }
@@ -50,6 +47,7 @@ class JwtServiceTest {
 
         assertThat(parsed).isNotNull();
         assertThat(parsed.getUserId()).isEqualTo(user.getId());
+        assertThat(parsed.getEmail()).isEqualTo(user.getEmail());
         assertThat(parsed.getRole()).isEqualTo(user.getRole());
         assertThat(parsed.getOrgId()).isNull();
         assertThat(parsed.getOrgRole()).isNull();

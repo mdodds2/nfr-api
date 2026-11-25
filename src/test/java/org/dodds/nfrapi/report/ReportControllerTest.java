@@ -51,10 +51,10 @@ public class ReportControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    private void loginAs(UUID id) {
+    private void loginAs(UUID id, String email) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
-                        new UserPrincipal(id),
+                        new UserPrincipal(id, email),
                         null,
                         List.of()
                 )
@@ -82,11 +82,12 @@ public class ReportControllerTest {
     void shouldGetAReport() throws Exception {
         var reportId = UUID.randomUUID();
         var userId = UUID.randomUUID();
+        var userEmail = "test.user@domain.com";
         var reportDto = ReportDto.builder().id(reportId).name("Report 1").build();
 
         when(reportService.getReport(reportId, userId)).thenReturn(reportDto);
 
-        loginAs(userId);
+        loginAs(userId, userEmail);
         mockMvc.perform((get("/reports/{id}", reportId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(reportId.toString()));
@@ -96,11 +97,12 @@ public class ReportControllerTest {
     void shouldGetAllReportsForAUser() throws Exception {
         var reportId = UUID.randomUUID();
         var userId = UUID.randomUUID();
+        var email = "test.user@domain.com";
         var reportDto = ReportDto.builder().id(reportId).name("Report 1").build();
 
         when(reportService.getAllReports(eq(userId), any())).thenReturn(List.of(reportDto));
 
-        loginAs(userId);
+        loginAs(userId, email);
         mockMvc.perform((get("/reports")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(reportId.toString()));
@@ -110,8 +112,9 @@ public class ReportControllerTest {
     void shouldNotGetAReportNotFound() throws Exception {
         var reportId = UUID.randomUUID();
         var userId = UUID.randomUUID();
+        var email = "test.user@domain.com";
 
-        loginAs(userId);
+        loginAs(userId, email);
         when(reportService.getReport(reportId, userId)).thenThrow(new ReportNotFoundException());
 
         mockMvc.perform((get("/reports/{id}", reportId)))
@@ -236,10 +239,11 @@ public class ReportControllerTest {
     void shouldNotDeleteReportNotFound() throws Exception {
         var reportId = UUID.randomUUID();
         var userId = UUID.randomUUID();
+        var userEmail = "test.user@domain.com";
 
         doThrow(new ReportNotFoundException()).when(reportService).deleteReport(reportId, userId);
 
-        loginAs(userId);
+        loginAs(userId, userEmail);
         mockMvc.perform(delete("/reports/{id}", reportId))
                 .andExpect(status().isNotFound());
         verify(reportService).deleteReport(any(), any());
@@ -309,7 +313,7 @@ public class ReportControllerTest {
 
     private UsernamePasswordAuthenticationToken getTestAuthToken(String role) {
         return new UsernamePasswordAuthenticationToken(
-                new UserPrincipal(UUID.randomUUID()),
+                new UserPrincipal(UUID.randomUUID(), "test.user@domain.com"),
                 null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + role))
         );

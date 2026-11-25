@@ -51,7 +51,7 @@ class UserControllerTest {
     void setUp() {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
-                        new UserPrincipal(UUID.randomUUID()),
+                        new UserPrincipal(UUID.randomUUID(), "test.user@domain.com"),
                         null,
                          List.of(new SimpleGrantedAuthority("ROLE_USER"))
                 )
@@ -63,19 +63,19 @@ class UserControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    private void loginAs(UUID id) {
+    private void loginAs(UUID id, String email) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
-                        new UserPrincipal(id),
+                        new UserPrincipal(id, email),
                         null,
                         List.of()
                 )
         );
     }
-    private void loginAsAdmin(UUID userId) {
+    private void loginAsAdmin(UUID userId, String userEmail) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
-                        new UserPrincipal(userId),
+                        new UserPrincipal(userId, userEmail),
                         null,
                         List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
                 )
@@ -103,6 +103,7 @@ class UserControllerTest {
     @Test
     void shouldGetAUser() throws Exception {
         var id = UUID.randomUUID();
+        var userEmail = "test.user@domain.com";
         var userDto = UserDto.builder()
                 .id(id)
                 .name("Test User1")
@@ -111,7 +112,7 @@ class UserControllerTest {
 
         when(userService.getUser(any())).thenReturn(userDto);
 
-        loginAsAdmin(id);
+        loginAsAdmin(id, userEmail);
         mockMvc.perform(get("/users/{id}", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id.toString()));
@@ -139,7 +140,7 @@ class UserControllerTest {
 
         when(userService.getCurrentUser(userId)).thenReturn(currentUserDto);
 
-        loginAs(userId);
+        loginAs(userId, "test.user@domain.com");
         mockMvc.perform(get("/users/me"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(userId.toString()))
@@ -154,7 +155,7 @@ class UserControllerTest {
 
         when(userService.getCurrentUser(id)).thenThrow(new UserNotFoundException());
 
-        loginAs(id);
+        loginAs(id, "test.user@domain.com");
         mockMvc.perform(get("/users/me"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("User not found"));
@@ -209,7 +210,7 @@ class UserControllerTest {
 
         when(userService.updateUser(eq(id), any(UpdateUserRequest.class))).thenReturn(userDto);
 
-        loginAs(id);
+        loginAs(id, "test.user@domain.com");
         mockMvc.perform(put("/users/me")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -226,7 +227,7 @@ class UserControllerTest {
 
         when(userService.updateUser(eq(id), any(UpdateUserRequest.class))).thenThrow(new UserNotFoundException());
 
-        loginAs(id);
+        loginAs(id, "test.user@domain.com");
         mockMvc.perform(put("/users/me")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -238,7 +239,7 @@ class UserControllerTest {
         var id = UUID.randomUUID();
         var request = UpdateUserRequest.builder().name("Test User").email("not-an-email").build();
 
-        loginAs(id);
+        loginAs(id, "test.user@domain.com");
         mockMvc.perform(put("/users/me")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -293,7 +294,7 @@ class UserControllerTest {
     @Test
     void shouldChangeLoggedInUserPassword() throws Exception {
         var id = UUID.randomUUID();
-        loginAs(id);
+        loginAs(id, "test.user@domain.com");
 
         var request = ChangePasswordRequest.builder().oldPassword("OLDPASSWORD").newPassword("NEWPASSWORD").build();
 
@@ -312,7 +313,7 @@ class UserControllerTest {
     @Test
     void shouldNotChangeLoggedInUserNotFound() throws Exception {
         var id = UUID.randomUUID();
-        loginAs(id);
+        loginAs(id, "test.user@domain.com");
 
         var request = ChangePasswordRequest.builder().oldPassword("OLDPASSWORD").newPassword("NEWPASSWORD").build();
 
@@ -331,7 +332,7 @@ class UserControllerTest {
     @Test
     void shouldNotChangeLoggedInUserForbidden() throws Exception {
         var id = UUID.randomUUID();
-        loginAs(id);
+        loginAs(id, "test.user@domain.com");
 
         var request = ChangePasswordRequest.builder().oldPassword("OLDPASSWORD").newPassword("NEWPASSWORD").build();
 

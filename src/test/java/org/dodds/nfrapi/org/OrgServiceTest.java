@@ -24,6 +24,9 @@ import static org.mockito.Mockito.*;
 class OrgServiceTest {
 
     @Mock
+    InvitationService invitationService;
+
+    @Mock
     OrgRepository orgRepository;
 
     @Mock
@@ -319,6 +322,7 @@ class OrgServiceTest {
         // Arrange
         var orgId = UUID.randomUUID();
         var callerId = UUID.randomUUID();
+        var callerEmail = "test.user@domain.com";
         var newUserId = UUID.randomUUID();
 
         var request = AddMemberToOrgRequest.builder()
@@ -353,6 +357,12 @@ class OrgServiceTest {
                 .orgRole(OrgRole.MEMBER)
                 .build();
 
+        var addMemberResult = AddMemberResult.builder()
+                .status(AddMemberResult.ResponseStatus.ADDED)
+                .email(callerEmail)
+                .member(orgMemberDto)
+                .build();
+
         when(orgRepository.existsById(orgId)).thenReturn(true);
         when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.of(user));
         when(orgRepository.getReferenceById(orgId)).thenReturn(org);
@@ -361,10 +371,44 @@ class OrgServiceTest {
         when(membershipMapper.toMemberDto(orgMembership)).thenReturn(orgMemberDto);
 
         // Act
-        var result = orgService.addMemberToOrganizationByEmail(orgId, callerId, true, request);
+        var result = orgService.addMemberToOrganizationByEmail(orgId, callerId, callerEmail, true, request);
 
         // Assert
-        assertThat(result).isEqualTo(orgMemberDto);
+        assertThat(result).isEqualTo(addMemberResult);
+    }
+
+    @Test
+    void shouldInviteAMemberToOrganizationByEmail() {
+        // Arrange
+        var orgId = UUID.randomUUID();
+        var callerId = UUID.randomUUID();
+        var callerEmail = "test.user@domain.com";
+
+        var request = AddMemberToOrgRequest.builder()
+                .email("test.user@domain.com")
+                .orgRole(OrgRole.MEMBER)
+                .build();
+
+        var addMemberResult = AddMemberResult.builder()
+                .status(AddMemberResult.ResponseStatus.INVITED)
+                .email(callerEmail)
+                .build();
+
+        var inviteRequest = CreateInvitationRequest.builder()
+                .orgId(orgId)
+                .email("test.user@domain.com")
+                .orgRole(OrgRole.MEMBER)
+                .build();
+
+        when(orgRepository.existsById(orgId)).thenReturn(true);
+        when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.empty());
+        when(invitationService.createInvitation(inviteRequest, callerEmail.toLowerCase())).thenReturn("TOKEN");
+
+        // Act
+        var result = orgService.addMemberToOrganizationByEmail(orgId, callerId, callerEmail, true, request);
+
+        // Assert
+        assertThat(result).isEqualTo(addMemberResult);
     }
 
     @Test
@@ -372,6 +416,7 @@ class OrgServiceTest {
         // Arrange
         var orgId = UUID.randomUUID();
         var callerId = UUID.randomUUID();
+        var callerEmail = "test.user@domain.com";
         var newUserId = UUID.randomUUID();
 
         var request = AddMemberToOrgRequest.builder()
@@ -407,6 +452,12 @@ class OrgServiceTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
+        var addMemberResult = AddMemberResult.builder()
+                .status(AddMemberResult.ResponseStatus.ADDED)
+                .email(callerEmail)
+                .member(orgMemberDto)
+                .build();
+
         var callerMembership = OrgMembership.builder().organization(org).orgRole(OrgRole.ORG_ADMIN).build();
         when(membershipRepository.findByOrganizationIdAndUserId(orgId, callerId)).thenReturn(Optional.of(callerMembership));
         when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.of(user));
@@ -416,10 +467,10 @@ class OrgServiceTest {
         when(membershipMapper.toMemberDto(orgMembership)).thenReturn(orgMemberDto);
 
         // Act
-        var result = orgService.addMemberToOrganizationByEmail(orgId, callerId, false, request);
+        var result = orgService.addMemberToOrganizationByEmail(orgId, callerId, callerEmail,false, request);
 
         // Assert
-        assertThat(result).isEqualTo(orgMemberDto);
+        assertThat(result).isEqualTo(addMemberResult);
     }
 
     @Test
@@ -439,7 +490,7 @@ class OrgServiceTest {
         // Act
 
         // Assert
-        assertThrows(OrganizationNotFoundException.class, () -> orgService.addMemberToOrganizationByEmail(orgId, callerId, true, request));
+        assertThrows(OrganizationNotFoundException.class, () -> orgService.addMemberToOrganizationByEmail(orgId, callerId, "test.user@domain.com",true, request));
     }
 
     @Test
@@ -475,7 +526,7 @@ class OrgServiceTest {
         // Act
 
         // Assert
-        assertThrows(UserExistsInOrganizationException.class, () -> orgService.addMemberToOrganizationByEmail(orgId, callerId, true, request));
+        assertThrows(UserExistsInOrganizationException.class, () -> orgService.addMemberToOrganizationByEmail(orgId, callerId, "test.user@domain.com",true, request));
     }
 
     @Test

@@ -3,6 +3,7 @@ package org.dodds.nfrapi.org;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
+import org.dodds.nfrapi.authentication.Jwt;
 import org.dodds.nfrapi.authentication.UserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -50,12 +51,12 @@ public class OrgController {
 
     @PostMapping("/{orgId}/members")
     @ResponseStatus(HttpStatus.CREATED)
-    public OrgMemberDto addMemberToOrg(
+    public AddMemberResult addMemberToOrg(
             @AuthenticationPrincipal UserPrincipal principal,
             @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID orgId,
             @Valid @RequestBody AddMemberToOrgRequest request) {
-        return orgService.addMemberToOrganizationByEmail(orgId, principal.userId(), isAdmin(authentication), request);
+        return orgService.addMemberToOrganizationByEmail(orgId, principal.userId(), principal.email(), isAdmin(authentication), request);
     }
 
     @PatchMapping("/{orgId}/members/{targetUserId}")
