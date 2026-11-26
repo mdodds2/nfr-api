@@ -2,11 +2,15 @@ package org.dodds.nfrapi.invitations;
 
 import org.dodds.nfrapi.common.TokenHasher;
 import org.dodds.nfrapi.org.*;
+import org.dodds.nfrapi.users.DuplicateUserException;
+import org.dodds.nfrapi.users.Role;
+import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -25,6 +29,15 @@ public class InvitationServiceTest {
     @Captor
     ArgumentCaptor<Invitation> invitationCaptor;
 
+    @Captor
+    ArgumentCaptor<User> userCaptor;
+
+    @Captor
+    ArgumentCaptor<OrgMembership> membershipCaptor;
+
+    @Mock
+    OrgMembershipRepository membershipRepository;
+
     @Mock
     InvitationRepository invitationRepository;
 
@@ -39,6 +52,9 @@ public class InvitationServiceTest {
 
     @Mock
     UserRepository userRepository;
+
+    @Mock
+    PasswordEncoder passwordEncoder;
 
     @InjectMocks
     InvitationService invitationService;
@@ -193,6 +209,69 @@ public class InvitationServiceTest {
         assertThat(result.orgRole()).isEqualTo(invitation.getOrgRole());
         assertThat(result.senderEmail()).isEqualTo(invitation.getSenderEmail());
         assertThat(result.existingUser()).isTrue();
+    }
+
+    @Test
+    void shouldRegisterFromInvitation() {
+        var orgId = UUID.randomUUID();
+
+        var request = RegisterInvitationRequest.builder()
+                .token(token)
+                .name("Test User")
+                .password("super_secret")
+                .build();
+
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+
+        var invitation = pendingInvitation(orgId);
+
+        when(passwordEncoder.encode("super_secret")).thenReturn("ENCODED");
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
+        when(userRepository.existsByEmail(invitation.getEmail())).thenReturn(false);
+        when(orgRepository.getReferenceById(orgId)).thenReturn(org);
+
+        invitationService.registerFromInvitation(request);
+
+        verify(userRepository).save(userCaptor.capture());
+        assertThat(userCaptor.getValue().getEmail()).isEqualTo("test.user@domain.com");
+        assertThat(userCaptor.getValue().getPassword()).isEqualTo("ENCODED");
+        assertThat(userCaptor.getValue().getName()).isEqualTo("Test User");
+        assertThat(userCaptor.getValue().getRole()).isEqualTo(Role.USER);
+
+        verify(membershipRepository).save(membershipCaptor.capture());
+        assertThat(membershipCaptor.getValue().getOrganization()).isEqualTo(org);
+        assertThat(membershipCaptor.getValue().getUser()).isSameAs(userCaptor.getValue());
+        assertThat(membershipCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.MEMBER);
+
+        verify(invitationRepository).save(any(Invitation.class));
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.ACCEPTED);
+    }
+
+    @Test
+    void shouldNotRegisterFromInvitationDuplicateUser() {
+        var request = RegisterInvitationRequest.builder()
+                .token(token)
+                .name("Test User")
+                .password("super_secret")
+                .build();
+
+        var orgId = UUID.randomUUID();
+        var invitation = pendingInvitation(orgId);
+
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
+        when(userRepository.existsByEmail(invitation.getEmail())).thenReturn(true);
+
+        assertThrows(DuplicateUserException.class, () -> invitationService.registerFromInvitation(request));
+
+        verify(userRepository, never()).save(any(User.class));
+        verify(membershipRepository, never()).save(any(OrgMembership.class));
+        verify(invitationRepository, never()).save(any(Invitation.class));
     }
 
     private Invitation pendingInvitation(UUID orgId) {

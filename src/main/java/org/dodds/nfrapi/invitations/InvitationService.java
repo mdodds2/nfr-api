@@ -2,10 +2,12 @@ package org.dodds.nfrapi.invitations;
 
 import lombok.RequiredArgsConstructor;
 import org.dodds.nfrapi.common.TokenHasher;
-import org.dodds.nfrapi.org.CreateInvitationRequest;
-import org.dodds.nfrapi.org.OrgRepository;
-import org.dodds.nfrapi.org.OrganizationNotFoundException;
+import org.dodds.nfrapi.org.*;
+import org.dodds.nfrapi.users.DuplicateUserException;
+import org.dodds.nfrapi.users.Role;
+import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +24,8 @@ public class InvitationService {
     private final OrgRepository orgRepository;
     private final TokenHasher tokenHasher;
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final OrgMembershipRepository membershipRepository;
 
     @Transactional
     public String createInvitation(CreateInvitationRequest request, String senderEmail) {
@@ -51,8 +55,33 @@ public class InvitationService {
                 existingUser);
     }
 
-    // step 4b, later:
-    // @Transactional public void registerFromInvitation(RegisterInvitationRequest request)
+    @Transactional
+    public void registerFromInvitation(RegisterInvitationRequest request) {
+        var invitation = requireValidInvitation(request.getToken());
+
+        if(userRepository.existsByEmail(invitation.getEmail()))
+            throw new DuplicateUserException();
+
+        var user = User.builder()
+                .name(request.getName())
+                .email(invitation.getEmail())
+                .role(Role.USER)
+                .password(passwordEncoder.encode(request.getPassword()))
+                .build();
+
+        var orgMembership = OrgMembership.builder()
+                .user(user)
+                .organization(orgRepository.getReferenceById(invitation.getOrgId()))
+                .orgRole(invitation.getOrgRole())
+                .build();
+
+        invitation.setStatus(InvitationStatus.ACCEPTED);
+
+        userRepository.save(user);
+        membershipRepository.save(orgMembership);
+        invitationRepository.save(invitation);  // managed entity, included for readability
+    }
+
     // @Transactional public void acceptInvitation(String rawToken, UUID userId, String userEmail)
 
     private Invitation requireValidInvitation(String rawToken) {
