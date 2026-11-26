@@ -1,8 +1,9 @@
-package org.dodds.nfrapi.org;
+package org.dodds.nfrapi.invitations;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import lombok.*;
+import org.dodds.nfrapi.org.OrgRole;
 
 import java.time.LocalDateTime;
 import java.util.UUID;

@@ -1,6 +1,7 @@
 package org.dodds.nfrapi.org;
 
 import org.dodds.nfrapi.email.EmailService;
+import org.dodds.nfrapi.invitations.InvitationService;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;

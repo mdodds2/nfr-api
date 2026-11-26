@@ -2,6 +2,7 @@ package org.dodds.nfrapi.org;
 
 import lombok.RequiredArgsConstructor;
 import org.dodds.nfrapi.email.EmailService;
+import org.dodds.nfrapi.invitations.InvitationService;
 import org.dodds.nfrapi.users.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Sort;

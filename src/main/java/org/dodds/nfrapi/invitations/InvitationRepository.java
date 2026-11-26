@@ -1,4 +1,4 @@
-package org.dodds.nfrapi.org;
+package org.dodds.nfrapi.invitations;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 

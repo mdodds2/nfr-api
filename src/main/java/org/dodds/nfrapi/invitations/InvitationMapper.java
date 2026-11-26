@@ -1,5 +1,6 @@
-package org.dodds.nfrapi.org;
+package org.dodds.nfrapi.invitations;
 
+import org.dodds.nfrapi.org.CreateInvitationRequest;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
