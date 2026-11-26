@@ -15,6 +15,14 @@ public class LoggingEmailServiceTest {
     @Test
     void shouldLogPasswordResetWithoutThrowing() {
         assertDoesNotThrow(() ->
-                service.sendPasswordReset("user@example.com", "http://localhost/reset?token=abc"));    }
+                service.sendPasswordReset("user@example.com", "http://localhost/reset?token=abc"));
+    }
+
+    @Test
+    void shouldLogInviteWithoutThrowing() {
+        assertDoesNotThrow(() ->
+                service.sendInvitation("user@example.com", "Test Organizations", "http://localhost/invite?token=abc"));
+    }
+
 
 }
