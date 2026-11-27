@@ -17,7 +17,7 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 
 @Table(name = "org_memberships",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"org_id", "user_id"}))
+       uniqueConstraints = @UniqueConstraint(columnNames = {"org_id", "user_id"}))
 public class OrgMembership {
     @Id
     @EqualsAndHashCode.Include

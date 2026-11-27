@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Locale;
+import java.util.UUID;
 
 @RequiredArgsConstructor
 @Service
@@ -82,7 +83,28 @@ public class InvitationService {
         invitationRepository.save(invitation);  // managed entity, included for readability
     }
 
-    // @Transactional public void acceptInvitation(String rawToken, UUID userId, String userEmail)
+    @Transactional
+    public void acceptInvitation(String rawToken, UUID userId, String userEmail) {
+        var invitation = requireValidInvitation(rawToken);
+        var loginEmail = userEmail.trim().toLowerCase(Locale.ROOT);
+        if(! loginEmail.equals(invitation.getEmail()) ) {
+            throw new InvitationEmailMismatchException();
+        }
+
+        invitation.setStatus(InvitationStatus.ACCEPTED);
+
+        if(! membershipRepository.existsByOrganizationIdAndUserId(invitation.getOrgId(), userId)) {
+            var user = userRepository.getReferenceById(userId);
+            var org = orgRepository.getReferenceById(invitation.getOrgId());
+            var orgMembership = OrgMembership.builder()
+                    .orgRole(invitation.getOrgRole())
+                    .organization(org)
+                    .user(user)
+                    .build();
+
+            membershipRepository.save(orgMembership);
+        }
+    }
 
     private Invitation requireValidInvitation(String rawToken) {
         var hashedToken = tokenHasher.hash(rawToken);

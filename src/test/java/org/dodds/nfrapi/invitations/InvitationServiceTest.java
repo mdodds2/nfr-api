@@ -274,6 +274,114 @@ public class InvitationServiceTest {
         verify(invitationRepository, never()).save(any(Invitation.class));
     }
 
+    @Test
+    void shouldAcceptInvitation() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var userEmail = "test.user@domain.com";
+
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+
+        var user = User.builder()
+                .id(userId)
+                .name("Test User")
+                .email(userEmail)
+                .role(Role.USER)
+                .build();
+
+        var invitation = pendingInvitation(orgId);
+
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
+        when(membershipRepository.existsByOrganizationIdAndUserId(orgId, userId)).thenReturn(false);
+        when(orgRepository.getReferenceById(orgId)).thenReturn(org);
+        when(userRepository.getReferenceById(userId)).thenReturn(user);
+
+        invitationService.acceptInvitation(token, userId, userEmail);
+
+        verify(membershipRepository).save(membershipCaptor.capture());
+        assertThat(membershipCaptor.getValue().getOrganization()).isSameAs(org);
+        assertThat(membershipCaptor.getValue().getUser()).isSameAs(user);
+        assertThat(membershipCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.MEMBER);
+
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.ACCEPTED);
+    }
+
+    @Test
+    void shouldAcceptInvitationAlreadyAMember() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var userEmail = "test.user@domain.com";
+
+        var invitation = pendingInvitation(orgId);
+
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
+        when(membershipRepository.existsByOrganizationIdAndUserId(orgId, userId)).thenReturn(true);
+
+        invitationService.acceptInvitation(token, userId, userEmail);
+
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.ACCEPTED);
+        verify(membershipRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldAcceptInvitationEmailCaseDiffers() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var userEmail = "test.user@domain.com";
+
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+
+        var user = User.builder()
+                .id(userId)
+                .name("Test User")
+                .email(userEmail)
+                .role(Role.USER)
+                .build();
+
+        var invitation = pendingInvitation(orgId);
+
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
+        when(membershipRepository.existsByOrganizationIdAndUserId(orgId, userId)).thenReturn(false);
+        when(orgRepository.getReferenceById(orgId)).thenReturn(org);
+        when(userRepository.getReferenceById(userId)).thenReturn(user);
+
+        invitationService.acceptInvitation(token, userId, "TEST.USER@domain.com");
+
+        verify(membershipRepository).save(membershipCaptor.capture());
+        assertThat(membershipCaptor.getValue().getOrganization()).isSameAs(org);
+        assertThat(membershipCaptor.getValue().getUser()).isSameAs(user);
+        assertThat(membershipCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.MEMBER);
+
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.ACCEPTED);
+    }
+
+    @Test
+    void shouldNotAcceptInvitationEmailMismatch() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var userEmail = "mismatch.email@domain.com";
+
+        var invitation = pendingInvitation(orgId);
+
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
+
+        assertThrows(InvitationEmailMismatchException.class, () -> invitationService.acceptInvitation(token, userId, userEmail));
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.PENDING);
+        verify(membershipRepository, never()).save(any());
+    }
+
     private Invitation pendingInvitation(UUID orgId) {
         return Invitation.builder()
                 .id(UUID.randomUUID())
