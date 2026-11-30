@@ -7,7 +7,6 @@ import org.dodds.nfrapi.users.DuplicateUserException;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
