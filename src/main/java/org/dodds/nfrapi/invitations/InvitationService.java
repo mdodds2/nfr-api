@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -27,6 +28,7 @@ public class InvitationService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final OrgMembershipRepository membershipRepository;
+    private final OrgAccessGuard orgAccessGuard;
 
     @Transactional
     public String createInvitation(CreateInvitationRequest request, String senderEmail) {
@@ -104,6 +106,12 @@ public class InvitationService {
 
             membershipRepository.save(orgMembership);
         }
+    }
+
+    public List<InvitationDto> getInvitationsForOrganization(UUID orgId, InvitationStatus status, UUID callerId, boolean isAdmin) {
+        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
+        var invitations = invitationRepository.findByOrgIdAndStatus(orgId, status);
+        return invitations.stream().map(invitationMapper::toDto).toList();
     }
 
     private Invitation requireValidInvitation(String rawToken) {

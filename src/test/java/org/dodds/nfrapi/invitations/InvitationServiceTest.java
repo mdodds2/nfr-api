@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -55,6 +56,9 @@ public class InvitationServiceTest {
 
     @Mock
     PasswordEncoder passwordEncoder;
+
+    @Mock
+    OrgAccessGuard orgAccessGuard;
 
     @InjectMocks
     InvitationService invitationService;
@@ -380,6 +384,31 @@ public class InvitationServiceTest {
         assertThrows(InvitationEmailMismatchException.class, () -> invitationService.acceptInvitation(token, userId, userEmail));
         assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.PENDING);
         verify(membershipRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldReturnAListOfInvitationsForAnOrg() {
+        var orgId = UUID.randomUUID();
+        var callerId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        var invitation = Invitation.builder()
+                .id(inviteId)
+                .orgId(orgId)
+                .build();
+
+        var invitationDto = InvitationDto.builder()
+                .id(inviteId)
+                .orgId(orgId)
+                .build();
+
+        when(invitationRepository.findByOrgIdAndStatus(orgId, InvitationStatus.PENDING)).thenReturn(List.of(invitation));
+        when(invitationMapper.toDto(invitation)).thenReturn(invitationDto);
+
+        var result = invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING, callerId, true);
+
+        assertThat(result).containsExactly(invitationDto);
+        verify(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
     }
 
     private Invitation pendingInvitation(UUID orgId) {

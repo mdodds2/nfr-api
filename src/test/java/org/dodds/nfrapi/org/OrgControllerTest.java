@@ -3,6 +3,9 @@ package org.dodds.nfrapi.org;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dodds.nfrapi.authentication.JwtService;
 import org.dodds.nfrapi.authentication.UserPrincipal;
+import org.dodds.nfrapi.invitations.InvitationDto;
+import org.dodds.nfrapi.invitations.InvitationService;
+import org.dodds.nfrapi.invitations.InvitationStatus;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.UserNotFoundException;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +44,9 @@ public class OrgControllerTest {
 
     @MockitoBean
     OrgService orgService;
+
+    @MockitoBean
+    InvitationService invitationService;
 
     @MockitoBean
     JwtService jwtService;   // JwtAuthenticationFilter is a @Component and needs it
@@ -465,6 +471,47 @@ public class OrgControllerTest {
 
         mockMvc.perform(delete("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldReturnAListOfInvitationsForOrg() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+
+        var dto = InvitationDto.builder().id(UUID.randomUUID()).orgId(orgId).email("invitee@domain.com").build();
+        when(invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING, userId, true)).thenReturn(List.of(dto));
+
+        mockMvc.perform(get("/organizations/{orgId}/invitations", orgId).param("status", "PENDING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].email").value("invitee@domain.com"))
+                .andExpect(jsonPath("$[0].tokenHash").doesNotExist());
+    }
+
+    @Test
+    void shouldReturnAListOfInvitationsForOrgDefault() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+
+        var dto = InvitationDto.builder().id(UUID.randomUUID()).orgId(orgId).email("invitee@domain.com").build();
+        when(invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING, userId, true)).thenReturn(List.of(dto));
+
+        mockMvc.perform(get("/organizations/{orgId}/invitations", orgId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].email").value("invitee@domain.com"))
+                .andExpect(jsonPath("$[0].tokenHash").doesNotExist());
+    }
+
+    @Test
+    void shouldNotReturnAListOfInvitationsForOrgBadStatus() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+
+        mockMvc.perform(get("/organizations/{orgId}/invitations", orgId).param("status", "BOGUS"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(invitationService);
     }
 
     private void loginAs(Role role) {

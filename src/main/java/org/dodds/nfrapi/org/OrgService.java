@@ -6,7 +6,6 @@ import org.dodds.nfrapi.invitations.InvitationService;
 import org.dodds.nfrapi.users.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Sort;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +28,7 @@ public class OrgService {
     private final OrgMembershipMapper membershipMapper;
     private final InvitationService invitationService;
     private final EmailService emailService;
+    private final OrgAccessGuard orgAccessGuard;
 
     public OrgDto getOrganization(UUID orgId, UUID userId) {
         if (!membershipRepository.existsByOrganizationIdAndUserId(orgId, userId)) {
@@ -52,7 +52,7 @@ public class OrgService {
     }
 
     public List<OrgMemberDto> getMembersForOrganization(UUID orgId, UUID userId, boolean isAdmin, String sortBy) {
-        requireOrgAccess(orgId, userId, isAdmin);
+        orgAccessGuard.requireOrgAccess(orgId, userId, isAdmin);
 
         var field = "email".equals(sortBy) ? "user.email" : "user.name";
         var members = membershipRepository.findByOrganizationId(orgId, Sort.by(field));
@@ -61,7 +61,7 @@ public class OrgService {
 
     @Transactional
     public AddMemberResult addMemberToOrganizationByEmail(UUID orgId, UUID callerId, String callerEmail, boolean isAdmin, AddMemberToOrgRequest request) {
-        requireOrgAccess(orgId, callerId, isAdmin);
+        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
 
         var email = request.getEmail().trim().toLowerCase(Locale.ROOT);
 
@@ -102,7 +102,7 @@ public class OrgService {
 
     @Transactional
     public OrgMemberDto updateMemberRole(UUID orgId, UUID targetUserId, UUID callerId, boolean isAdmin, UpdateMemberRoleRequest request) {
-        requireOrgAccess(orgId, callerId, isAdmin);
+        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
 
         var orgMembership = membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId).orElseThrow(MemberNotFoundException::new);
 
@@ -119,7 +119,7 @@ public class OrgService {
 
     @Transactional
     public void removeMember(UUID orgId, UUID targetUserId, UUID callerId, boolean isAdmin) {
-        requireOrgAccess(orgId, callerId, isAdmin);
+        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
 
         var orgMembership = membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId).orElseThrow(MemberNotFoundException::new);
         if (orgMembership.getOrgRole() == OrgRole.ORG_ADMIN
@@ -127,21 +127,6 @@ public class OrgService {
             throw new LastOrgAdminException();
         }
         membershipRepository.delete(orgMembership);
-    }
-
-    private void requireOrgAccess(UUID orgId, UUID callerId, boolean isAdmin) {
-        if (isAdmin) {
-            if (!orgRepository.existsById(orgId)) throw new OrganizationNotFoundException();
-            return;
-        }
-        requireOrgAdmin(orgId, callerId);
-    }
-
-    private void requireOrgAdmin(UUID orgId, UUID userId) {
-        var membership = membershipRepository.findByOrganizationIdAndUserId(orgId, userId).orElseThrow(OrganizationNotFoundException::new);
-        if (membership.getOrgRole() != OrgRole.ORG_ADMIN) {
-            throw new AccessDeniedException("Current user is not an ORG_ADMIN");
-        }
     }
 
 }

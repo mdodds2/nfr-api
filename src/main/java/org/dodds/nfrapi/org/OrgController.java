@@ -4,6 +4,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import org.dodds.nfrapi.authentication.UserPrincipal;
+import org.dodds.nfrapi.invitations.InvitationDto;
+import org.dodds.nfrapi.invitations.InvitationService;
+import org.dodds.nfrapi.invitations.InvitationStatus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -21,6 +24,7 @@ import java.util.UUID;
 public class OrgController {
 
     private final OrgService orgService;
+    private final InvitationService invitationService;
 
     @GetMapping
     public Iterable<OrgDto> getAllOrgsForUser(
@@ -76,6 +80,15 @@ public class OrgController {
             @PathVariable UUID userId) {
         orgService.removeMember(orgId, userId, principal.userId(), isAdmin(authentication));
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{orgId}/invitations")
+    public List<InvitationDto> getInvitationsForOrg(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
+            @PathVariable UUID orgId,
+            @RequestParam(name = "status", defaultValue = "PENDING") InvitationStatus status) {
+        return invitationService.getInvitationsForOrganization(orgId, status, principal.userId(), isAdmin(authentication));
     }
 
     private boolean isAdmin(Authentication authentication) {
