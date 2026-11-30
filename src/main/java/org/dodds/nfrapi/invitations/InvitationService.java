@@ -7,6 +7,7 @@ import org.dodds.nfrapi.users.DuplicateUserException;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -112,6 +113,20 @@ public class InvitationService {
         orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
         var invitations = invitationRepository.findByOrgIdAndStatus(orgId, status);
         return invitations.stream().map(invitationMapper::toDto).toList();
+    }
+
+    @Transactional
+    public void revokeInvitation(UUID inviteId, UUID orgId, UUID callerId, boolean isAdmin) {
+        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
+        var invitation = invitationRepository.findById(inviteId).orElseThrow(InvitationNotFoundException::new);
+        if(!invitation.getOrgId().equals(orgId)) {
+            throw new InvitationNotFoundException();
+        }
+        if(invitation.getStatus() != InvitationStatus.PENDING) {
+            throw new InvitationNotPendingException();
+        }
+        invitation.setStatus(InvitationStatus.REVOKED);
+        invitationRepository.save(invitation);  // Optional but included for clarity
     }
 
     private Invitation requireValidInvitation(String rawToken) {

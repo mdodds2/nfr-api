@@ -3,9 +3,7 @@ package org.dodds.nfrapi.org;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dodds.nfrapi.authentication.JwtService;
 import org.dodds.nfrapi.authentication.UserPrincipal;
-import org.dodds.nfrapi.invitations.InvitationDto;
-import org.dodds.nfrapi.invitations.InvitationService;
-import org.dodds.nfrapi.invitations.InvitationStatus;
+import org.dodds.nfrapi.invitations.*;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.UserNotFoundException;
 import org.junit.jupiter.api.AfterEach;
@@ -512,6 +510,64 @@ public class OrgControllerTest {
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(invitationService);
+    }
+
+    @Test
+    void shouldRevokeInvitation() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
+                .andExpect(status().isNoContent());
+
+        verify(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+    }
+
+    @Test
+    void shouldNotRevokeInvitationNotFound() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        doThrow(InvitationNotFoundException.class).when(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+
+        mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldNotRevokeInvitationAccessDenied() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        doThrow(AccessDeniedException.class).when(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+
+        mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldNotRevokeInvitationBadRequest() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+
+        mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, "not-a-uuid"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(invitationService);
+    }
+
+    @Test
+    void shouldNotRevokeInvitationNotPending() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        doThrow(InvitationNotPendingException.class).when(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+
+        mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
+                .andExpect(status().isConflict());
     }
 
     private void loginAs(Role role) {

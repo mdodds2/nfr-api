@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
@@ -409,6 +410,74 @@ public class InvitationServiceTest {
 
         assertThat(result).containsExactly(invitationDto);
         verify(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
+    }
+
+    @Test
+    void shouldRevokeInvitation() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+        var invitation = pendingInvitation(orgId);
+
+        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invitation));
+
+        invitationService.revokeInvitation(inviteId, orgId, userId, true);
+
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.REVOKED);
+        verify(invitationRepository).save(invitation);
+        verify(orgAccessGuard).requireOrgAccess(orgId, userId, true);
+    }
+
+    @Test
+    void shouldNotRevokeInvitationOrgMismatch() {
+        var orgId = UUID.randomUUID();
+        var otherOrgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+        var invitation = pendingInvitation(orgId);
+
+        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invitation));
+
+        assertThrows(InvitationNotFoundException.class, () -> invitationService.revokeInvitation(inviteId, otherOrgId, userId, true));
+        verify(invitationRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldNotRevokeInvitationStatusNotPending() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+        var invitation = pendingInvitation(orgId);
+        invitation.setStatus(InvitationStatus.ACCEPTED);
+
+        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invitation));
+
+        assertThrows(InvitationNotPendingException.class, () -> invitationService.revokeInvitation(inviteId, orgId, userId, true));
+        verify(invitationRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldNotRevokeInvitationInviteNotFound() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        when(invitationRepository.findById(inviteId)).thenReturn(Optional.empty());
+
+        assertThrows(InvitationNotFoundException.class, () -> invitationService.revokeInvitation(inviteId, orgId, userId, true));
+        verify(invitationRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldNotRevokeInvitationNotAdmin() {
+        var orgId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        doThrow(new AccessDeniedException("boom")).when(orgAccessGuard).requireOrgAccess(orgId, userId, false);
+
+        assertThrows(AccessDeniedException.class, () -> invitationService.revokeInvitation(inviteId, orgId, userId, false));
+        verifyNoInteractions(invitationRepository);
     }
 
     private Invitation pendingInvitation(UUID orgId) {

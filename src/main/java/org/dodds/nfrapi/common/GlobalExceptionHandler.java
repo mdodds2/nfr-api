@@ -8,6 +8,7 @@ import org.dodds.nfrapi.category.DuplicateSubCategoryException;
 import org.dodds.nfrapi.category.SubCategoryNotFoundException;
 import org.dodds.nfrapi.invitations.InvitationEmailMismatchException;
 import org.dodds.nfrapi.invitations.InvitationNotFoundException;
+import org.dodds.nfrapi.invitations.InvitationNotPendingException;
 import org.dodds.nfrapi.org.*;
 import org.dodds.nfrapi.report.DuplicateReportException;
 import org.dodds.nfrapi.report.ReportNotFoundException;
@@ -152,6 +153,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvitationEmailMismatchException.class)
     public ResponseEntity<ErrorDto> handleInvitationEmailMismatch(InvitationEmailMismatchException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ErrorDto(ex.getMessage()));
+    }
+
+    @ExceptionHandler(InvitationNotPendingException.class)
+    public ResponseEntity<ErrorDto> handleInvitationNotInPendingState(InvitationNotPendingException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorDto(ex.getMessage()));
     }
 
 }

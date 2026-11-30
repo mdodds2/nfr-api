@@ -91,6 +91,16 @@ public class OrgController {
         return invitationService.getInvitationsForOrganization(orgId, status, principal.userId(), isAdmin(authentication));
     }
 
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @DeleteMapping("/{orgId}/invitations/{inviteId}")
+    public void revokeInvite(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
+            @PathVariable UUID inviteId,
+            @PathVariable UUID orgId) {
+        invitationService.revokeInvitation(inviteId, orgId, principal.userId(), isAdmin(authentication));
+    }
+
     private boolean isAdmin(Authentication authentication) {
         return authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
