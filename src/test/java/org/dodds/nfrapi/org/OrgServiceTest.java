@@ -298,9 +298,6 @@ class OrgServiceTest {
         var orgId = UUID.randomUUID();
         var userId = UUID.randomUUID();
 
-        var user = User.builder().id(userId).role(Role.USER).build();
-        var org = Organization.builder().id(orgId).build();
-
         doThrow(new AccessDeniedException("Boom")).when(orgAccessGuard).requireOrgAccess(orgId, userId, false);
 
         // Act & Assert
@@ -812,12 +809,6 @@ class OrgServiceTest {
     void shouldNotRemoveMemberAccessDenied() {
         var orgId = UUID.randomUUID();
         var callerId = UUID.randomUUID();
-
-        var org = Organization.builder()
-                .id(orgId)
-                .name("Unit Test Organization1")
-                .slug("unit-test-organization1")
-                .build();
 
         doThrow(new AccessDeniedException("Boom")).when(orgAccessGuard).requireOrgAccess(orgId, callerId, false);
 
