@@ -281,15 +281,6 @@ class OrgServiceTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        var membership = OrgMembership.builder()
-                .id(UUID.randomUUID())
-                .user(user)
-                .orgRole(OrgRole.ORG_ADMIN)
-                .organization(org)
-                .build();
-
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
-        //when(membershipRepository.findByOrganizationIdAndUserId(orgId, userId)).thenReturn(Optional.of(membership));
         when(membershipMapper.toMemberDto(member)).thenReturn(memberDto);
         when(membershipRepository.findByOrganizationId(orgId, Sort.by("user.email"))).thenReturn(members);
         when(membershipMapper.toMemberDto(member)).thenReturn(memberDto);
@@ -310,14 +301,6 @@ class OrgServiceTest {
         var user = User.builder().id(userId).role(Role.USER).build();
         var org = Organization.builder().id(orgId).build();
 
-        var membership = OrgMembership.builder()
-                .id(UUID.randomUUID())
-                .user(user)
-                .orgRole(OrgRole.MEMBER)
-                .organization(org)
-                .build();
-
-        //when(membershipRepository.findByOrganizationIdAndUserId(orgId, userId)).thenReturn(Optional.of(membership));
         doThrow(new AccessDeniedException("Boom")).when(orgAccessGuard).requireOrgAccess(orgId, userId, false);
 
         // Act & Assert
@@ -474,8 +457,6 @@ class OrgServiceTest {
                 .member(orgMemberDto)
                 .build();
 
-        var callerMembership = OrgMembership.builder().organization(org).orgRole(OrgRole.ORG_ADMIN).build();
-        //when(membershipRepository.findByOrganizationIdAndUserId(orgId, callerId)).thenReturn(Optional.of(callerMembership));
         when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.of(user));
         when(orgRepository.getReferenceById(orgId)).thenReturn(org);
         when(membershipRepository.existsByOrganizationIdAndUserId(orgId, newUserId)).thenReturn(false);
@@ -637,8 +618,6 @@ class OrgServiceTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        var callerMembership = OrgMembership.builder().organization(org).orgRole(OrgRole.ORG_ADMIN).build();
-        //when(membershipRepository.findByOrganizationIdAndUserId(orgId, callerId)).thenReturn(Optional.of(callerMembership));
         when(membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId)).thenReturn(Optional.of(orgMembership));
         when(membershipRepository.save(any(OrgMembership.class))).thenReturn(orgMembership);
         when(membershipMapper.toMemberDto(orgMembership)).thenReturn(orgMemberDto);
@@ -703,8 +682,6 @@ class OrgServiceTest {
                 .id(orgMembershipId)
                 .build();
 
-        var callerMembership = OrgMembership.builder().organization(org).orgRole(OrgRole.ORG_ADMIN).build();
-        //when(membershipRepository.findByOrganizationIdAndUserId(orgId, callerId)).thenReturn(Optional.of(callerMembership));
         when(membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId)).thenReturn(Optional.of(orgMembership));
         when(membershipRepository.countByOrganizationIdAndOrgRole(orgId, OrgRole.ORG_ADMIN)).thenReturn(1L);
 
@@ -777,17 +754,11 @@ class OrgServiceTest {
                 .slug("unit-test-organization1")
                 .build();
 
-        var adminMembership = OrgMembership.builder()
-                .organization(org)
-                .orgRole(OrgRole.ORG_ADMIN)
-                .build();
-
         var memberMembership = OrgMembership.builder()
                 .organization(org)
                 .orgRole(OrgRole.MEMBER)
                 .build();
 
-        //when(membershipRepository.findByOrganizationIdAndUserId(orgId, callerId)).thenReturn(Optional.of(adminMembership));
         when(membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId)).thenReturn(Optional.of(memberMembership));
 
         // Act
@@ -848,12 +819,6 @@ class OrgServiceTest {
                 .slug("unit-test-organization1")
                 .build();
 
-        var orgMembership = OrgMembership.builder()
-                .organization(org)
-                .orgRole(OrgRole.MEMBER)
-                .build();
-
-        //when(membershipRepository.findByOrganizationIdAndUserId(orgId, callerId)).thenReturn(Optional.of(orgMembership));
         doThrow(new AccessDeniedException("Boom")).when(orgAccessGuard).requireOrgAccess(orgId, callerId, false);
 
         assertThrows(AccessDeniedException.class, () -> orgService.removeMember(orgId, callerId, callerId, false));
