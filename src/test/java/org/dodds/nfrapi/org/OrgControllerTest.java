@@ -570,6 +570,71 @@ public class OrgControllerTest {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void shouldResendAnInvite() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        var dto = InvitationDto.builder().id(inviteId).orgId(orgId).email("test.user@domain.com").status(InvitationStatus.PENDING).build();
+        when(invitationService.resendInvitation(inviteId, orgId, userId, true)).thenReturn(dto);
+
+        mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(inviteId.toString()))
+                .andExpect(jsonPath("$.email").value("test.user@domain.com"))
+                .andExpect(jsonPath("$.tokenHash").doesNotExist());
+
+        verify(invitationService).resendInvitation(inviteId, orgId, userId, true);
+    }
+
+    @Test
+    void shouldNotResendAnInviteNotFound() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        doThrow(InvitationNotFoundException.class).when(invitationService).resendInvitation(inviteId, orgId, userId, true);
+
+        mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldNotResendAnInviteNotPending() throws Exception {
+        loginAs(Role.ADMIN);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        doThrow(InvitationNotPendingException.class).when(invitationService).resendInvitation(inviteId, orgId, userId, true);
+
+        mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void shouldNotResendAnInviteForbidden() throws Exception {
+        loginAs(Role.USER);
+        var orgId = UUID.randomUUID();
+        var inviteId = UUID.randomUUID();
+
+        doThrow(new AccessDeniedException("boom")).when(invitationService).resendInvitation(inviteId, orgId, userId, false);
+
+        mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldNotResendAnInviteBadRequest() throws Exception {
+        loginAs(Role.ADMIN);
+        var inviteId = UUID.randomUUID();
+
+        mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", "BAD-ORG-ID-UUID", inviteId))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(invitationService);
+    }
+
     private void loginAs(Role role) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(

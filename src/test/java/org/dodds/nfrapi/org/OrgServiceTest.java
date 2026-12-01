@@ -1,18 +1,17 @@
 package org.dodds.nfrapi.org;
 
-import org.dodds.nfrapi.email.EmailService;
 import org.dodds.nfrapi.invitations.InvitationService;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -28,9 +27,6 @@ class OrgServiceTest {
 
     @Mock
     InvitationService invitationService;
-
-    @Mock
-    EmailService emailService;
 
     @Mock
     OrgRepository orgRepository;
@@ -201,9 +197,9 @@ class OrgServiceTest {
                         .orgRole(OrgRole.MEMBER)
                         .build();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
         when(membershipRepository.findByOrganizationId(orgId, Sort.by("user.name"))).thenReturn(members);
         when(membershipMapper.toMemberDto(member)).thenReturn(memberDto);
+
         // Act
         var result = orgService.getMembersForOrganization(orgId, userId, true, "name");
 
@@ -232,7 +228,6 @@ class OrgServiceTest {
                 .orgRole(OrgRole.MEMBER)
                 .build();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
         when(membershipRepository.findByOrganizationId(orgId, Sort.by("user.email"))).thenReturn(members);
         when(membershipMapper.toMemberDto(member)).thenReturn(memberDto);
 
@@ -249,7 +244,6 @@ class OrgServiceTest {
         var orgId = UUID.randomUUID();
         var userId = UUID.randomUUID();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(false);
         doThrow(new OrganizationNotFoundException()).when(orgAccessGuard).requireOrgAccess(orgId, userId, true);
 
 
@@ -350,7 +344,6 @@ class OrgServiceTest {
                 .member(orgMemberDto)
                 .build();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
         when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.of(user));
         when(orgRepository.getReferenceById(orgId)).thenReturn(org);
         when(membershipRepository.existsByOrganizationIdAndUserId(orgId, newUserId)).thenReturn(false);
@@ -370,13 +363,6 @@ class OrgServiceTest {
         var orgId = UUID.randomUUID();
         var callerId = UUID.randomUUID();
         var callerEmail = "test.admin@domain.com";
-        ReflectionTestUtils.setField(orgService, "frontendUrl", "http://localhost:5173");
-
-        var org = Organization.builder()
-                .id(orgId)
-                .name("Test Org")
-                .slug("test-org")
-                .build();
 
         var request = AddMemberToOrgRequest.builder()
                 .email("test.user@domain.com")
@@ -388,23 +374,20 @@ class OrgServiceTest {
                 .email("test.user@domain.com")
                 .build();
 
-        var inviteRequest = CreateInvitationRequest.builder()
-                .orgId(orgId)
-                .email("test.user@domain.com")
-                .orgRole(OrgRole.MEMBER)
-                .build();
-
         when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.empty());
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
-        when(orgRepository.findById(orgId)).thenReturn(Optional.of(org));
-        when(invitationService.createInvitation(inviteRequest, callerEmail.toLowerCase())).thenReturn("TOKEN");
 
         // Act
         var result = orgService.addMemberToOrganizationByEmail(orgId, callerId, callerEmail, true, request);
 
         // Assert
         assertThat(result).isEqualTo(addMemberResult);
-        verify(emailService).sendInvitation("test.user@domain.com", "Test Org", "http://localhost:5173/invite?token=TOKEN");
+
+        var captor = ArgumentCaptor.forClass(CreateInvitationRequest.class);
+        verify(invitationService).createInvitation(captor.capture(), eq(callerEmail));
+        assertThat(captor.getValue().getEmail()).isEqualTo("test.user@domain.com");
+        assertThat(captor.getValue().getOrgId()).isEqualTo(orgId);
+        assertThat(captor.getValue().getOrgRole()).isEqualTo(OrgRole.MEMBER);
+        verify(membershipRepository, never()).save(any());
     }
 
     @Test
@@ -479,7 +462,6 @@ class OrgServiceTest {
                 .build();
 
 
-        //when(orgRepository.existsById(orgId)).thenReturn(false);
         doThrow(new OrganizationNotFoundException()).when(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
 
         // Act & Assert
@@ -513,15 +495,13 @@ class OrgServiceTest {
                 .slug("test-organization")
                 .build();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
         when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.of(user));
         when(orgRepository.getReferenceById(orgId)).thenReturn(org);
         when(membershipRepository.existsByOrganizationIdAndUserId(orgId, user.getId())).thenReturn(true);
 
-        // Act
-
-        // Assert
+        // Act && Assert
         assertThrows(UserExistsInOrganizationException.class, () -> orgService.addMemberToOrganizationByEmail(orgId, callerId, "test.user@domain.com",true, request));
+        verify(membershipRepository, never()).save(any());
     }
 
     @Test
@@ -564,7 +544,6 @@ class OrgServiceTest {
                 .build();
 
         var callerMembership = OrgMembership.builder().organization(org).orgRole(OrgRole.MEMBER).build();
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
         when(membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId)).thenReturn(Optional.of(callerMembership));
         when(membershipRepository.save(any(OrgMembership.class))).thenReturn(orgMembership);
         when(membershipMapper.toMemberDto(orgMembership)).thenReturn(orgMemberDto);
@@ -639,7 +618,6 @@ class OrgServiceTest {
                 .orgRole(OrgRole.MEMBER)
                 .build();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(false);
         doThrow(new OrganizationNotFoundException()).when(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
 
         // Act & Assert
@@ -700,7 +678,6 @@ class OrgServiceTest {
                 .orgRole(OrgRole.MEMBER)
                 .build();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
         when(membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId)).thenReturn(Optional.empty());
 
         // Act
@@ -728,7 +705,6 @@ class OrgServiceTest {
                 .orgRole(OrgRole.MEMBER)
                 .build();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(true);
         when(membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId)).thenReturn(Optional.of(orgMembership));
 
         // Act
@@ -771,7 +747,6 @@ class OrgServiceTest {
         var callerId = UUID.randomUUID();
         var targetUserId = UUID.randomUUID();
 
-        //when(orgRepository.existsById(orgId)).thenReturn(false);
         doThrow(new OrganizationNotFoundException()).when(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
 
         assertThrows(OrganizationNotFoundException.class, () -> orgService.removeMember(orgId, targetUserId, callerId, true));

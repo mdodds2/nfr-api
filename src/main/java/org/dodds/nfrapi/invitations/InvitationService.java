@@ -7,6 +7,7 @@ import org.dodds.nfrapi.users.DuplicateUserException;
 import org.dodds.nfrapi.users.Role;
 import org.dodds.nfrapi.users.User;
 import org.dodds.nfrapi.users.UserRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,21 +30,33 @@ public class InvitationService {
     private final PasswordEncoder passwordEncoder;
     private final OrgMembershipRepository membershipRepository;
     private final OrgAccessGuard orgAccessGuard;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
-    public String createInvitation(CreateInvitationRequest request, String senderEmail) {
+    public void createInvitation(CreateInvitationRequest request, String senderEmail) {
         if(! orgRepository.existsById(request.getOrgId())) {
             throw new OrganizationNotFoundException();
         }
-        String token = tokenHasher.generateToken();
+        var email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        var sender = senderEmail.trim().toLowerCase(Locale.ROOT);
+        var resend = invitationRepository.findByOrgIdAndEmailAndStatus(request.getOrgId(), email, InvitationStatus.PENDING);
+        if(resend.isPresent()) {
+            var invitation = resend.get();
+            invitation.setSenderEmail(sender);
+            invitation.setOrgRole(request.getOrgRole());
+            reissue(invitation);
+            return;
+        }
+
+        var token = tokenHasher.generateToken();
         var invitation = invitationMapper.toEntity(request);
-        invitation.setEmail(request.getEmail().trim().toLowerCase(Locale.ROOT));
+        invitation.setEmail(email);
         invitation.setTokenHash(tokenHasher.hash(token));
         invitation.setStatus(InvitationStatus.PENDING);
         invitation.setExpiration(LocalDateTime.now().plusDays(7));
-        invitation.setSenderEmail(senderEmail.trim().toLowerCase(Locale.ROOT));
+        invitation.setSenderEmail(sender);
         invitationRepository.save(invitation);
-        return token;
+        publishInvitationIssuedEvent(invitation, token);
     }
 
     public InvitationPreviewDto previewInvitation(String rawToken) {
@@ -128,6 +141,29 @@ public class InvitationService {
         invitationRepository.save(invitation);  // Optional but included for clarity
     }
 
+    @Transactional
+    public InvitationDto resendInvitation(UUID inviteId, UUID orgId, UUID callerId, boolean isAdmin) {
+        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
+        var invitation = invitationRepository.findById(inviteId).orElseThrow(InvitationNotFoundException::new);
+        if(!invitation.getOrgId().equals(orgId)) {
+            throw new InvitationNotFoundException();
+        }
+        if(invitation.getStatus() != InvitationStatus.PENDING) {
+            throw new InvitationNotPendingException();
+        }
+        return invitationMapper.toDto(reissue(invitation));
+    }
+
+    private Invitation reissue(Invitation invitation) {
+        var token = tokenHasher.generateToken();
+        invitation.setTokenHash(tokenHasher.hash(token));
+        invitation.setExpiration(LocalDateTime.now().plusDays(7L));
+        invitation.setStatus(InvitationStatus.PENDING);
+        invitationRepository.save(invitation);  // Optional but included for clarity
+        publishInvitationIssuedEvent(invitation, token);
+        return invitation;
+    }
+
     private Invitation requireValidInvitation(String rawToken) {
         var hashedToken = tokenHasher.hash(rawToken);
         var invitation = invitationRepository.findByTokenHash(hashedToken).orElseThrow(InvitationNotFoundException::new);
@@ -137,4 +173,9 @@ public class InvitationService {
         return invitation;
     }
 
+    private void publishInvitationIssuedEvent(Invitation invitation, String token) {
+        eventPublisher.publishEvent(
+                new InvitationIssuedEvent(invitation.getEmail(), invitation.getOrgId(), token)
+        );
+    }
 }
