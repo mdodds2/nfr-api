@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.org;
 
-public class UserExistsInOrganizationException extends RuntimeException {
+import org.dodds.nfrapi.common.ConflictException;
+
+public class UserExistsInOrganizationException extends ConflictException {
     public UserExistsInOrganizationException() {
         super("User already part of organization.");
     }

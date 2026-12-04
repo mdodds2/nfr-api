@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.report;
 
-public class ReportNotFoundException extends RuntimeException {
+import org.dodds.nfrapi.common.NotFoundException;
+
+public class ReportNotFoundException extends NotFoundException {
     public ReportNotFoundException() {
         super("Report not found.");
     }

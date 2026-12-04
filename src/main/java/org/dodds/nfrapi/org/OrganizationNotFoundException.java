@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.org;
 
-public class OrganizationNotFoundException extends RuntimeException {
+import org.dodds.nfrapi.common.NotFoundException;
+
+public class OrganizationNotFoundException extends NotFoundException {
     public OrganizationNotFoundException() {
         super("Organization not found.");
     }

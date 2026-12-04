@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.invitations;
 
-public class InvitationNotPendingException extends RuntimeException {
+import org.dodds.nfrapi.common.ConflictException;
+
+public class InvitationNotPendingException extends ConflictException {
     public InvitationNotPendingException() {
         super("Invitation not in PENDING status.");
     }

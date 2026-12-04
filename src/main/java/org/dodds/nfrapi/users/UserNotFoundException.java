@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.users;
 
-public class UserNotFoundException extends RuntimeException {
+import org.dodds.nfrapi.common.NotFoundException;
+
+public class UserNotFoundException extends NotFoundException {
     public UserNotFoundException() {
         super("User not found");
     }

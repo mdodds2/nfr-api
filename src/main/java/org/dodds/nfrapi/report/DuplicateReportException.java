@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.report;
 
-public class DuplicateReportException extends RuntimeException {
+import org.dodds.nfrapi.common.ConflictException;
+
+public class DuplicateReportException extends ConflictException {
     public DuplicateReportException() {
         super("Duplicate report name already exists.");
     }

@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.requirement;
 
-public class RequirementNotFoundException extends RuntimeException {
+import org.dodds.nfrapi.common.NotFoundException;
+
+public class RequirementNotFoundException extends NotFoundException {
     public RequirementNotFoundException() {
         super("Requirement not found");
     }

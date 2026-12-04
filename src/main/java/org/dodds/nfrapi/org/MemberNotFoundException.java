@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.org;
 
-public class MemberNotFoundException extends RuntimeException {
+import org.dodds.nfrapi.common.NotFoundException;
+
+public class MemberNotFoundException extends NotFoundException {
     public MemberNotFoundException() {
         super("Organization member not found.");
     }

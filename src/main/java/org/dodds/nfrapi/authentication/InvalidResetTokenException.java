@@ -1,7 +1,9 @@
 package org.dodds.nfrapi.authentication;
 
-public class InvalidResetTokenException extends RuntimeException {
+import org.dodds.nfrapi.common.BadRequestException;
+
+public class InvalidResetTokenException extends BadRequestException {
     public InvalidResetTokenException() {
-        super("Invalid Password Reset Token");
+        super("Something went wrong. Password Reset has failed");
     }
 }

@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.category;
 
-public class CategoryNotFoundException extends CategoryException {
+import org.dodds.nfrapi.common.NotFoundException;
+
+public class CategoryNotFoundException extends NotFoundException {
     public CategoryNotFoundException() {
         super("Category not found.");
     }

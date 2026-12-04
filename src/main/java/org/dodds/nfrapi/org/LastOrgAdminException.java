@@ -1,6 +1,8 @@
 package org.dodds.nfrapi.org;
 
-public class LastOrgAdminException extends RuntimeException {
+import org.dodds.nfrapi.common.ConflictException;
+
+public class LastOrgAdminException extends ConflictException {
     public LastOrgAdminException() {
         super("An organization needs at least one org admin");
     }
