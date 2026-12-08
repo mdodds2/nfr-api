@@ -1,8 +1,7 @@
 package org.dodds.nfrapi.users;
 
 import lombok.AllArgsConstructor;
-import org.dodds.nfrapi.org.OrgMembershipMapper;
-import org.dodds.nfrapi.org.OrgMembershipRepository;
+import org.dodds.nfrapi.org.*;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,6 +16,7 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class UserService {
     private final UserRepository userRepository;
+    private final OrgRepository orgRepository;
     private final OrgMembershipRepository membershipRepository;
     private final UserMapper userMapper;
     private final OrgMembershipMapper membershipMapper;
@@ -70,6 +70,22 @@ public class UserService {
         user.setRole(Role.USER);
         userRepository.save(user);
 
+        var firstName = user.getName().trim().split("\\s+", 2)[0];
+        var base = firstName.toLowerCase().replaceAll("[^a-z0-9]+", "-");
+        var personalOrg = Organization.builder()
+                .name("%s'%s Personal Workspace".formatted(firstName, firstName.endsWith("s") ? "" : "s"))
+                .slug("%s-personal-workspace-%s".formatted(base, user.getId().toString().substring(0, 8)))
+                .ownerUserId(user.getId())
+                .build();
+        orgRepository.save(personalOrg);
+
+        var orgMembership = OrgMembership.builder()
+                .user(user)
+                .organization(personalOrg)
+                .orgRole(OrgRole.ORG_ADMIN)
+                .build();
+        membershipRepository.save(orgMembership);
+
         return userMapper.toDto(user);
     }
 
@@ -89,6 +105,17 @@ public class UserService {
     @Transactional
     public void deleteUser(UUID id) {
         var user = userRepository.findById(id).orElseThrow(UserNotFoundException::new);
+        var memberships = membershipRepository.findByUserId(user.getId(), Sort.unsorted());
+        for(var membership : memberships) {
+            var org = membership.getOrganization();
+            if(!org.isPersonal() &&
+               membership.getOrgRole() == OrgRole.ORG_ADMIN &&
+               membershipRepository.countByOrganizationIdAndOrgRole(org.getId(), OrgRole.ORG_ADMIN) <= 1) {
+                throw new LastOrgAdminException();
+            }
+        }
+        membershipRepository.deleteByUserId(user.getId());
+        orgRepository.findByOwnerUserId(id).ifPresent(orgRepository::delete);
         userRepository.delete(user);
     }
 

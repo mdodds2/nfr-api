@@ -5,3 +5,9 @@ CREATE TABLE organizations (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME ON UPDATE CURRENT_TIMESTAMP
 );
+
+ALTER TABLE organizations
+ADD COLUMN owner_user_id BINARY(16) NULL AFTER slug,
+ADD CONSTRAINT u_organizations_owner UNIQUE (owner_user_id),
+ADD CONSTRAINT fk_organizations_owner
+FOREIGN KEY (owner_user_id) REFERENCES users(id);

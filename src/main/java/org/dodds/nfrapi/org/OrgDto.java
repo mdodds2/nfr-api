@@ -15,6 +15,7 @@ public class OrgDto {
     private UUID id;
     private String name;
     private String slug;
+    private boolean personal;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

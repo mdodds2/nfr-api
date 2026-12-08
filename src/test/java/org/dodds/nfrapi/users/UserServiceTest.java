@@ -29,6 +29,9 @@ public class UserServiceTest {
     UserRepository userRepository;
 
     @Mock
+    OrgRepository orgRepository;
+
+    @Mock
     OrgMembershipRepository membershipRepository;
 
     @Mock
@@ -145,14 +148,33 @@ public class UserServiceTest {
 
     @Test
     void shouldDeleteUser() {
-        var id = UUID.randomUUID();
-        var user = User.builder().id(id).name("Test User").build();
+        var userId = UUID.randomUUID();
+        var user = User.builder().id(userId).name("Test User").build();
+        var orgId = UUID.randomUUID();
+        var org = Organization.builder()
+                .id(orgId)
+                .ownerUserId(userId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+        var membership = OrgMembership.builder()
+                .id(UUID.randomUUID())
+                .user(user)
+                .organization(org)
+                .orgRole(OrgRole.ORG_ADMIN)
+                .build();
+        var memberships = List.of(membership);
 
-        when(userRepository.findById(id)).thenReturn(Optional.of(user));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(membershipRepository.findByUserId(user.getId(), Sort.unsorted())).thenReturn(memberships);
+        when(orgRepository.findByOwnerUserId(userId)).thenReturn(Optional.of(org));
 
-        userService.deleteUser(id);
+        userService.deleteUser(userId);
 
-        verify(userRepository).delete(user);
+        var inOrder = inOrder(membershipRepository, orgRepository, userRepository);
+        inOrder.verify(membershipRepository).deleteByUserId(userId);
+        inOrder.verify(orgRepository).delete(org);
+        inOrder.verify(userRepository).delete(user);
     }
 
     @Test
@@ -163,6 +185,89 @@ public class UserServiceTest {
 
         assertThrows(UserNotFoundException.class, () -> userService.deleteUser(id));
         verify(userRepository, never()).delete(any());
+    }
+
+    @Test
+    void shouldNotDeleteUserLastAdmin() {
+        var userId = UUID.randomUUID();
+        var user = User.builder().id(userId).name("Test User").build();
+        var orgId = UUID.randomUUID();
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+        var membership = OrgMembership.builder()
+                .id(UUID.randomUUID())
+                .user(user)
+                .organization(org)
+                .orgRole(OrgRole.ORG_ADMIN)
+                .build();
+        var memberships = List.of(membership);
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(membershipRepository.findByUserId(user.getId(), Sort.unsorted())).thenReturn(memberships);
+        when(membershipRepository.countByOrganizationIdAndOrgRole(orgId, OrgRole.ORG_ADMIN)).thenReturn(1L);
+
+        assertThrows(LastOrgAdminException.class, () -> userService.deleteUser(userId));
+
+        verify(userRepository, never()).delete(user);
+        verify(orgRepository, never()).delete(any());
+        verify(membershipRepository, never()).deleteByUserId(any());
+    }
+
+    @Test
+    void shouldDeleteUserMultipleAdmins() {
+        var userId = UUID.randomUUID();
+        var user = User.builder().id(userId).name("Test User").build();
+        var orgId = UUID.randomUUID();
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+        var membership = OrgMembership.builder()
+                .id(UUID.randomUUID())
+                .user(user)
+                .organization(org)
+                .orgRole(OrgRole.ORG_ADMIN)
+                .build();
+        var memberships = List.of(membership);
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(membershipRepository.findByUserId(user.getId(), Sort.unsorted())).thenReturn(memberships);
+        when(membershipRepository.countByOrganizationIdAndOrgRole(orgId, OrgRole.ORG_ADMIN)).thenReturn(2L);
+
+        userService.deleteUser(userId);
+
+        verify(userRepository).delete(user);
+    }
+
+    @Test
+    void shouldDeleteUserOrgMember() {
+        var userId = UUID.randomUUID();
+        var user = User.builder().id(userId).name("Test User").build();
+        var orgId = UUID.randomUUID();
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+        var membership = OrgMembership.builder()
+                .id(UUID.randomUUID())
+                .user(user)
+                .organization(org)
+                .orgRole(OrgRole.MEMBER)
+                .build();
+        var memberships = List.of(membership);
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(membershipRepository.findByUserId(user.getId(), Sort.unsorted())).thenReturn(memberships);
+
+        userService.deleteUser(userId);
+
+        verify(userRepository).delete(user);
+        verify(membershipRepository, never()).countByOrganizationIdAndOrgRole(any(), any());
     }
 
     @Test
@@ -255,9 +360,9 @@ public class UserServiceTest {
     }
 
     @Test
-    void shouldRegisterUser() {
+    void shouldRegisterUserInAPersonalOrg() {
         var request = RegisterUserRequest.builder().name("Test User").email("example@test.com").password("NEW").build();
-        var user = User.builder().name("Test User").password("NEW").email("example@test.com").build();
+        var user = User.builder().id(UUID.randomUUID()).name("Test User").password("NEW").email("example@test.com").build();
         var dto = UserDto.builder().id(UUID.randomUUID()).name("Test User").email("example@test.com").build();
 
         when(userRepository.existsByEmail(request.getEmail())).thenReturn(false);
@@ -270,7 +375,56 @@ public class UserServiceTest {
         assertThat(result).isSameAs(dto);
         assertThat(user.getPassword()).isEqualTo("ENCODED");
         assertThat(user.getRole()).isEqualTo(Role.USER);
+
         verify(userRepository).save(user);
+
+        var orgCaptor = ArgumentCaptor.forClass(Organization.class);
+        verify(orgRepository).save(orgCaptor.capture());
+        var org = orgCaptor.getValue();
+        assertThat(org.getOwnerUserId()).isEqualTo(user.getId());
+        assertThat(org.isPersonal()).isTrue();
+        assertThat(org.getName()).isEqualTo("Test's Personal Workspace");
+        assertThat(org.getSlug()).startsWith("test-personal-workspace-");
+
+        var memCaptor = ArgumentCaptor.forClass(OrgMembership.class);
+        verify(membershipRepository).save(memCaptor.capture());
+        assertThat(memCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.ORG_ADMIN);
+        assertThat(memCaptor.getValue().getOrganization()).isSameAs(org);
+        assertThat(memCaptor.getValue().getUser()).isSameAs(user);
+    }
+
+    @Test
+    void shouldRegisterUserFirstNameEndsInS() {
+        var request = RegisterUserRequest.builder().name("Chris Smith").email("example@test.com").password("NEW").build();
+        var user = User.builder().id(UUID.randomUUID()).name("Chris Smith").password("NEW").email("example@test.com").build();
+        var dto = UserDto.builder().id(UUID.randomUUID()).name("Chris Smith").email("example@test.com").build();
+
+        when(userRepository.existsByEmail(request.getEmail())).thenReturn(false);
+        when(passwordEncoder.encode("NEW")).thenReturn("ENCODED");
+        when(mapper.toEntity(request)).thenReturn(user);
+        when(mapper.toDto(user)).thenReturn(dto);
+
+        var result = userService.registerUser(request);
+
+        assertThat(result).isSameAs(dto);
+        assertThat(user.getPassword()).isEqualTo("ENCODED");
+        assertThat(user.getRole()).isEqualTo(Role.USER);
+
+        verify(userRepository).save(user);
+
+        var orgCaptor = ArgumentCaptor.forClass(Organization.class);
+        verify(orgRepository).save(orgCaptor.capture());
+        var org = orgCaptor.getValue();
+        assertThat(org.getOwnerUserId()).isEqualTo(user.getId());
+        assertThat(org.isPersonal()).isTrue();
+        assertThat(org.getName()).isEqualTo("Chris' Personal Workspace");
+        assertThat(org.getSlug()).startsWith("chris-personal-workspace-");
+
+        var memCaptor = ArgumentCaptor.forClass(OrgMembership.class);
+        verify(membershipRepository).save(memCaptor.capture());
+        assertThat(memCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.ORG_ADMIN);
+        assertThat(memCaptor.getValue().getOrganization()).isSameAs(org);
+        assertThat(memCaptor.getValue().getUser()).isSameAs(user);
     }
 
     @Test
@@ -281,6 +435,7 @@ public class UserServiceTest {
 
         assertThrows(DuplicateUserException.class, () -> userService.registerUser(request));
         verify(userRepository, never()).save(any());
+        verifyNoInteractions(orgRepository, membershipRepository);
     }
 
     @Test

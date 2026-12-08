@@ -2,6 +2,7 @@ package org.dodds.nfrapi.org;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.dodds.nfrapi.users.User;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import java.time.LocalDateTime;
@@ -29,6 +30,9 @@ public class Organization {
     @Column(name = "slug", nullable = false, unique = true, length = 50)
     private String slug;
 
+    @Column(name = "owner_user_id", unique = true)
+    private UUID ownerUserId;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -36,4 +40,8 @@ public class Organization {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
+
+    public boolean isPersonal() {
+        return ownerUserId != null;
+    }
 }

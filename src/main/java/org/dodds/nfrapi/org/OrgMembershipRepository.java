@@ -22,4 +22,6 @@ public interface OrgMembershipRepository extends JpaRepository<OrgMembership, UU
     List<OrgMembership> findByOrganizationId(UUID orgId, Sort sortBy);
 
     long countByOrganizationIdAndOrgRole(UUID orgId, OrgRole orgRole);
+
+    void deleteByUserId(UUID userId);
 }
