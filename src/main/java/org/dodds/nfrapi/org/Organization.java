@@ -2,7 +2,6 @@ package org.dodds.nfrapi.org;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.dodds.nfrapi.users.User;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import java.time.LocalDateTime;
