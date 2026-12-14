@@ -1,7 +1,8 @@
 package org.dodds.nfrapi.org;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException;
+import org.dodds.nfrapi.authentication.UserPrincipal;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
@@ -13,19 +14,24 @@ public class OrgAccessGuard {
     private final OrgRepository orgRepository;
     private final OrgMembershipRepository membershipRepository;
 
-    public void requireOrgAccess(UUID orgId, UUID callerId, boolean isAdmin) {
-        if (isAdmin) {
-            if (!orgRepository.existsById(orgId)) throw new OrganizationNotFoundException();
-            return;
-        }
-        requireOrgAdmin(orgId, callerId);
+    public boolean isMember(UUID orgId, Authentication auth) {
+        if (isSystemAdmin(auth)) return orgRepository.existsById(orgId);
+        return membershipRepository.existsByOrganizationIdAndUserId(orgId, callerId(auth));
     }
 
-    public void requireOrgAdmin(UUID orgId, UUID userId) {
-        var membership = membershipRepository.findByOrganizationIdAndUserId(orgId, userId).orElseThrow(OrganizationNotFoundException::new);
-        if (membership.getOrgRole() != OrgRole.ORG_ADMIN) {
-            throw new AccessDeniedException("Current user is not an ORG_ADMIN");
-        }
+    public boolean isAdmin(UUID orgId, Authentication auth) {
+        if (isSystemAdmin(auth)) return orgRepository.existsById(orgId);
+        return membershipRepository.findByOrganizationIdAndUserId(orgId, callerId(auth))
+                .map(m -> m.getOrgRole() == OrgRole.ORG_ADMIN)
+                .orElse(false);
     }
 
+    private boolean isSystemAdmin(Authentication auth) {
+        return auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+    }
+
+    private UUID callerId(Authentication auth) {
+        return ((UserPrincipal) auth.getPrincipal()).userId();
+    }
 }

@@ -22,12 +22,8 @@ public class OrgService {
     private final OrgMapper orgMapper;
     private final OrgMembershipMapper membershipMapper;
     private final InvitationService invitationService;
-    private final OrgAccessGuard orgAccessGuard;
 
-    public OrgDto getOrganization(UUID orgId, UUID userId) {
-        if (!membershipRepository.existsByOrganizationIdAndUserId(orgId, userId)) {
-            throw new OrganizationNotFoundException();
-        }
+    public OrgDto getOrganization(UUID orgId) {
         return orgRepository.findById(orgId)
                 .map(orgMapper::toDto)
                 .orElseThrow(OrganizationNotFoundException::new);
@@ -45,18 +41,18 @@ public class OrgService {
                   .toList();
     }
 
-    public List<OrgMemberDto> getMembersForOrganization(UUID orgId, UUID userId, boolean isAdmin, String sortBy) {
-        orgAccessGuard.requireOrgAccess(orgId, userId, isAdmin);
-
+    public List<OrgMemberDto> getMembersForOrganization(UUID orgId, String sortBy) {
         var field = "email".equals(sortBy) ? "user.email" : "user.name";
         var members = membershipRepository.findByOrganizationId(orgId, Sort.by(field));
         return members.stream().map(membershipMapper::toMemberDto).toList();
     }
 
     @Transactional
-    public AddMemberResult addMemberToOrganizationByEmail(UUID orgId, UUID callerId, String callerEmail, boolean isAdmin, AddMemberToOrgRequest request) {
-        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
-
+    public AddMemberResult addMemberToOrganizationByEmail(UUID orgId, String callerEmail, AddMemberToOrgRequest request) {
+        var org = orgRepository.findById(orgId).orElseThrow(OrganizationNotFoundException::new);
+        if(org.isPersonal()) {
+            throw new PersonalOrgMembershipException();
+        }
         var email = request.getEmail().trim().toLowerCase(Locale.ROOT);
 
         var existing = userRepository.findByEmail(email);
@@ -76,7 +72,6 @@ public class OrgService {
         }
 
         var user = existing.get();
-        var org = orgRepository.getReferenceById(orgId);
         if (membershipRepository.existsByOrganizationIdAndUserId(orgId, user.getId())) {
             throw new UserExistsInOrganizationException();
         }
@@ -95,9 +90,7 @@ public class OrgService {
     }
 
     @Transactional
-    public OrgMemberDto updateMemberRole(UUID orgId, UUID targetUserId, UUID callerId, boolean isAdmin, UpdateMemberRoleRequest request) {
-        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
-
+    public OrgMemberDto updateMemberRole(UUID orgId, UUID targetUserId, UpdateMemberRoleRequest request) {
         var orgMembership = membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId).orElseThrow(MemberNotFoundException::new);
 
         if (orgMembership.getOrgRole() == OrgRole.ORG_ADMIN
@@ -112,9 +105,7 @@ public class OrgService {
     }
 
     @Transactional
-    public void removeMember(UUID orgId, UUID targetUserId, UUID callerId, boolean isAdmin) {
-        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
-
+    public void removeMember(UUID orgId, UUID targetUserId) {
         var orgMembership = membershipRepository.findByOrganizationIdAndUserId(orgId, targetUserId).orElseThrow(MemberNotFoundException::new);
         if (orgMembership.getOrgRole() == OrgRole.ORG_ADMIN
                 && membershipRepository.countByOrganizationIdAndOrgRole(orgId, OrgRole.ORG_ADMIN) <= 1) {

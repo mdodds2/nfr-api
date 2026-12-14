@@ -10,4 +10,5 @@ public interface InvitationRepository extends JpaRepository<Invitation, UUID> {
     Optional<Invitation> findByTokenHash(String tokenHash);
     List<Invitation> findByOrgIdAndStatus(UUID orgId, InvitationStatus status);
     Optional<Invitation> findByOrgIdAndEmailAndStatus(UUID orgId, String email, InvitationStatus status);
+    Optional<Invitation> findByIdAndOrgId(UUID id, UUID orgId);
 }

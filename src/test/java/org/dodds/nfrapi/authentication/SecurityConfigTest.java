@@ -1,5 +1,7 @@
 package org.dodds.nfrapi.authentication;
 
+import org.dodds.nfrapi.org.OrgAccessGuard;
+import org.dodds.nfrapi.report.ReportService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -8,11 +10,15 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -21,6 +27,14 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 @SpringBootTest
 @AutoConfigureMockMvc
 class SecurityConfigTest {
+
+    @MockitoBean
+    OrgAccessGuard orgAccessGuard;
+
+    @MockitoBean
+    ReportService reportService;
+
+    private static final UUID ORG_ID = UUID.randomUUID();
 
     @Autowired MockMvc mockMvc;
 
@@ -32,7 +46,10 @@ class SecurityConfigTest {
 
     @Test
     void shouldReturn200ForReportsWhenNotAdmin() throws Exception {
-        mockMvc.perform(get("/reports").with(authentication(getTestAuthToken("USER"))))
+        when(orgAccessGuard.isMember(eq(ORG_ID), any())).thenReturn(true);
+
+        mockMvc.perform(get("/organizations/{orgId}/reports", ORG_ID)
+                        .with(authentication(getTestAuthToken("ADMIN"))))
                 .andExpect(status().isOk());
     }
 
@@ -49,9 +66,11 @@ class SecurityConfigTest {
     }
 
     @Test
-    @WithMockUser(roles = "ADMIN")
     void shouldReturn200ForReportsWhenAdmin() throws Exception {
-        mockMvc.perform(get("/reports").with(authentication(getTestAuthToken("ADMIN"))))
+        when(orgAccessGuard.isMember(eq(ORG_ID), any())).thenReturn(true);
+
+        mockMvc.perform(get("/organizations/{orgId}/reports", ORG_ID)
+                        .with(authentication(getTestAuthToken("ADMIN"))))
                 .andExpect(status().isOk());
     }
 

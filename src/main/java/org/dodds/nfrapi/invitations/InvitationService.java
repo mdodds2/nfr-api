@@ -29,8 +29,8 @@ public class InvitationService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final OrgMembershipRepository membershipRepository;
-    private final OrgAccessGuard orgAccessGuard;
     private final ApplicationEventPublisher eventPublisher;
+    private final PersonalOrgService personalOrgService;
 
     @Transactional
     public void createInvitation(CreateInvitationRequest request, String senderEmail) {
@@ -84,17 +84,18 @@ public class InvitationService {
                 .role(Role.USER)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .build();
+        var savedUser = userRepository.save(user);
 
         var orgMembership = OrgMembership.builder()
-                .user(user)
+                .user(savedUser)
                 .organization(orgRepository.getReferenceById(invitation.getOrgId()))
                 .orgRole(invitation.getOrgRole())
                 .build();
+        membershipRepository.save(orgMembership);
+
+        personalOrgService.createFor(savedUser);
 
         invitation.setStatus(InvitationStatus.ACCEPTED);
-
-        userRepository.save(user);
-        membershipRepository.save(orgMembership);
         invitationRepository.save(invitation);  // managed entity, included for readability
     }
 
@@ -121,19 +122,15 @@ public class InvitationService {
         }
     }
 
-    public List<InvitationDto> getInvitationsForOrganization(UUID orgId, InvitationStatus status, UUID callerId, boolean isAdmin) {
-        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
+    public List<InvitationDto> getInvitationsForOrganization(UUID orgId, InvitationStatus status) {
         var invitations = invitationRepository.findByOrgIdAndStatus(orgId, status);
         return invitations.stream().map(invitationMapper::toDto).toList();
     }
 
     @Transactional
-    public void revokeInvitation(UUID inviteId, UUID orgId, UUID callerId, boolean isAdmin) {
-        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
-        var invitation = invitationRepository.findById(inviteId).orElseThrow(InvitationNotFoundException::new);
-        if(!invitation.getOrgId().equals(orgId)) {
-            throw new InvitationNotFoundException();
-        }
+    public void revokeInvitation(UUID inviteId, UUID orgId) {
+        var invitation = invitationRepository.findByIdAndOrgId(inviteId, orgId)
+                .orElseThrow(InvitationNotFoundException::new);
         if(invitation.getStatus() != InvitationStatus.PENDING) {
             throw new InvitationNotPendingException();
         }
@@ -142,12 +139,9 @@ public class InvitationService {
     }
 
     @Transactional
-    public InvitationDto resendInvitation(UUID inviteId, UUID orgId, UUID callerId, boolean isAdmin) {
-        orgAccessGuard.requireOrgAccess(orgId, callerId, isAdmin);
-        var invitation = invitationRepository.findById(inviteId).orElseThrow(InvitationNotFoundException::new);
-        if(!invitation.getOrgId().equals(orgId)) {
-            throw new InvitationNotFoundException();
-        }
+    public InvitationDto resendInvitation(UUID inviteId, UUID orgId) {
+        var invitation = invitationRepository.findByIdAndOrgId(inviteId, orgId)
+                .orElseThrow(InvitationNotFoundException::new);
         if(invitation.getStatus() != InvitationStatus.PENDING) {
             throw new InvitationNotPendingException();
         }

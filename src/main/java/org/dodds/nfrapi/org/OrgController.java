@@ -9,6 +9,7 @@ import org.dodds.nfrapi.invitations.InvitationService;
 import org.dodds.nfrapi.invitations.InvitationStatus;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.annotation.CurrentSecurityContext;
@@ -27,90 +28,81 @@ public class OrgController {
     private final InvitationService invitationService;
 
     @GetMapping
-    public Iterable<OrgDto> getAllOrgsForUser(
+    public List<OrgDto> getAllOrgsForUser(
             @AuthenticationPrincipal UserPrincipal principal,
             @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @RequestParam(required = false, defaultValue = "", name = "sort") String sortBy ){
-
-        var isAdmin = isAdmin(authentication);
-        return orgService.getAllOrganizations(principal.userId(), isAdmin, sortBy);
+        return orgService.getAllOrganizations(principal.userId(), isSystemAdmin(authentication), sortBy);
     }
 
-    @GetMapping("/{id}")
-    public OrgDto getOrgForUser(@PathVariable UUID id, @AuthenticationPrincipal UserPrincipal principal) {
-        return orgService.getOrganization(id, principal.userId());
+    @PreAuthorize("@orgAccessGuard.isMember(#orgId, authentication)")
+    @GetMapping("/{orgId}")
+    public OrgDto getOrgForUser(@PathVariable UUID orgId) {
+        return orgService.getOrganization(orgId);
     }
 
+    @PreAuthorize("@orgAccessGuard.isMember(#orgId, authentication)")
     @GetMapping("/{orgId}/members")
     public List<OrgMemberDto> getMembersForOrg(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID orgId,
             @RequestParam(required = false, defaultValue = "name", name = "sort") String sortBy) {
-
-        var isAdmin = isAdmin(authentication);
-        return orgService.getMembersForOrganization(orgId, principal.userId(), isAdmin, sortBy);
+        return orgService.getMembersForOrganization(orgId, sortBy);
     }
 
+    @PreAuthorize("@orgAccessGuard.isAdmin(#orgId, authentication)")
     @PostMapping("/{orgId}/members")
     @ResponseStatus(HttpStatus.CREATED)
     public AddMemberResult addMemberToOrg(
             @AuthenticationPrincipal UserPrincipal principal,
-            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID orgId,
             @Valid @RequestBody AddMemberToOrgRequest request) {
-        return orgService.addMemberToOrganizationByEmail(orgId, principal.userId(), principal.email(), isAdmin(authentication), request);
+        return orgService.addMemberToOrganizationByEmail(orgId, principal.email(), request);
     }
 
+    @PreAuthorize("@orgAccessGuard.isAdmin(#orgId, authentication)")
     @PatchMapping("/{orgId}/members/{targetUserId}")
     public OrgMemberDto updateMemberRole(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID orgId,
             @PathVariable UUID targetUserId,
             @Valid @RequestBody UpdateMemberRoleRequest request) {
-        return orgService.updateMemberRole(orgId, targetUserId, principal.userId(), isAdmin(authentication), request);
+        return orgService.updateMemberRole(orgId, targetUserId, request);
     }
 
-    @DeleteMapping("/{orgId}/members/{userId}")
+    @PreAuthorize("@orgAccessGuard.isAdmin(#orgId, authentication)")
+    @DeleteMapping("/{orgId}/members/{targetUserId}")
     public ResponseEntity<Void> deleteMemberFromOrg(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID orgId,
-            @PathVariable UUID userId) {
-        orgService.removeMember(orgId, userId, principal.userId(), isAdmin(authentication));
+            @PathVariable UUID targetUserId) {
+        orgService.removeMember(orgId, targetUserId);
         return ResponseEntity.noContent().build();
     }
 
+    @PreAuthorize("@orgAccessGuard.isAdmin(#orgId, authentication)")
     @GetMapping("/{orgId}/invitations")
     public List<InvitationDto> getInvitationsForOrg(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID orgId,
             @RequestParam(name = "status", defaultValue = "PENDING") InvitationStatus status) {
-        return invitationService.getInvitationsForOrganization(orgId, status, principal.userId(), isAdmin(authentication));
+        return invitationService.getInvitationsForOrganization(orgId, status);
     }
 
+    @PreAuthorize("@orgAccessGuard.isAdmin(#orgId, authentication)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @DeleteMapping("/{orgId}/invitations/{inviteId}")
     public void revokeInvite(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID inviteId,
             @PathVariable UUID orgId) {
-        invitationService.revokeInvitation(inviteId, orgId, principal.userId(), isAdmin(authentication));
+        invitationService.revokeInvitation(inviteId, orgId);
     }
 
+    @PreAuthorize("@orgAccessGuard.isAdmin(#orgId, authentication)")
     @PostMapping("/{orgId}/invitations/{inviteId}/resend")
     public InvitationDto resendInvite(
-            @AuthenticationPrincipal UserPrincipal principal,
-            @CurrentSecurityContext(expression = "authentication") Authentication authentication,
             @PathVariable UUID inviteId,
             @PathVariable UUID orgId) {
-        return invitationService.resendInvitation(inviteId, orgId, principal.userId(), isAdmin(authentication));
+        return invitationService.resendInvitation(inviteId, orgId);
     }
 
-    private boolean isAdmin(Authentication authentication) {
+    private boolean isSystemAdmin(Authentication authentication) {
         return authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
 

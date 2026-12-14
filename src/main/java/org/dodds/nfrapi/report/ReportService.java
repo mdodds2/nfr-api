@@ -21,134 +21,94 @@ public class ReportService {
     private final RequirementMapper requirementMapper;
     private final UserRepository userRepository;
 
-    public List<ReportDto> getAllReports(UUID userId, String sortBy) {
-
+    public List<ReportDto> getAllReportsForOrg(UUID orgId, String sortBy) {
         if (sortBy == null || !Set.of("name", "createdAt").contains(sortBy))
             sortBy = "name";
 
-        List<Report> reports = reportRepository.findAllByUserId(userId, Sort.by(sortBy));
-
-        List<ReportDto> reportDtos = new ArrayList<>();
-
-        reports.forEach( report -> {
-            ReportDto dto = reportMapper.toDto(report);
-
-            ArrayList<RequirementDto> requirementDtos = new ArrayList<>();
-            report.getReportRequirements().forEach(requirement -> {
-                RequirementDto requirementDto = requirementMapper.toDto(requirement);
-                requirementDtos.add(requirementDto);
-            });
-            dto.setRequirements(requirementDtos);
-
-            ArrayList<MeasurementDto> measurementDtos = new ArrayList<>();
-            report.getMeasurements().forEach(measurement -> {
-                MeasurementDto measurementDto = measurementMapper.toDto(measurement);
-                measurementDtos.add(measurementDto);
-            });
-            dto.setMeasurements(measurementDtos);
-
-            reportDtos.add(dto);
-        });
-
-        return reportDtos;
+        return reportRepository.findAllByOrgId(orgId, Sort.by(sortBy)).stream()
+                .map(this::toFullDto)
+                .toList();
     }
 
-    public ReportDto getReport(UUID id, UUID userId) {
-        var report = reportRepository.findById(id)
-                .filter(r -> r.getUserId().equals(userId))
+    public ReportDto getReport(UUID orgId, UUID reportId) {
+        var report = reportRepository.findByIdAndOrgId(reportId, orgId)
                 .orElseThrow(ReportNotFoundException::new);
-        var reportDto = toDtoWithOwner(report);
-
-        var requirementDtos = report.getReportRequirements().stream()
-                .map(requirementMapper::toDto)
-                .toList();
-
-        reportDto.setRequirements(requirementDtos);
-
-        var measurementDtos = new ArrayList<MeasurementDto>();
-        for (Measurement measurement : report.getMeasurements()) {
-            measurementDtos.add(measurementMapper.toDto(measurement));
-        }
-        reportDto.setMeasurements(measurementDtos);
-
-        return reportDto;
+        return toFullDto(report);
     }
 
     @Transactional
-    public ReportDto createReport(UUID userId, CreateReportRequest request) {
-        if(reportRepository.existsByUserIdAndName(userId, request.getName())) {
+    public ReportDto createReport(UUID orgId, UUID userId, CreateReportRequest request) {
+        if(reportRepository.existsByOrgIdAndName(orgId, request.getName())) {
             throw new DuplicateReportException();
         }
         var report = reportMapper.toEntity(request);
 
+        report.setOrgId(orgId);
         report.setUserId(userId);
-
-        List<Requirement> requirementList = new ArrayList<>();
-        request.getRequirementIds().forEach((id) -> {
-            Requirement req = requirementRepository.findById(id).orElseThrow(RequirementNotFoundException::new);
-            requirementList.add(req);
-        });
-        report.setReportRequirements(requirementList);
-
-        reportRepository.save(report);
-
-        Set<Measurement> measurementSet = new HashSet<>();
-        request.getMeasurements().forEach((measureDto) -> {
-            Measurement measure = measurementMapper.toEntity(measureDto);
+        report.setReportRequirements(loadRequirements(request.getRequirementIds()));
+        request.getMeasurements().forEach(m -> {
+            var measure = measurementMapper.toEntity(m);
             measure.setReport(report);
-            measurementSet.add(measure);
+            report.getMeasurements().add(measure);
         });
-        report.setMeasurements(measurementSet);
-
-        reportRepository.flush();
-
-        var reportDto = reportMapper.toDto(report);
-        List<RequirementDto> requirementDtos = new ArrayList<>();
-        for (Requirement requirement : requirementList) {
-            requirementDtos.add(requirementMapper.toDto(requirement));
-        }
-        reportDto.setRequirements(requirementDtos);
-        return reportDto;
+        reportRepository.saveAndFlush(report);
+        return toFullDto(report);
     }
 
     @Transactional
-    public ReportDto updateReport(UUID reportId, UUID userId, UpdateReportRequest request) {
-        var report = reportRepository.findById(reportId)
-            .filter(r -> r.getUserId().equals(userId))
-            .orElseThrow(ReportNotFoundException::new);
+    public ReportDto updateReport(UUID orgId, UUID reportId, UpdateReportRequest request) {
+        if(reportRepository.existsByOrgIdAndNameAndIdNot(orgId, request.getName(), reportId))
+            throw new DuplicateReportException();
+
+        var report = reportRepository.findByIdAndOrgId(reportId, orgId).orElseThrow(ReportNotFoundException::new);
         reportMapper.update(request, report);
 
-        List<Requirement> requirementList = new ArrayList<>();
-        request.getRequirementIds().forEach((id) -> {
-            Requirement req = requirementRepository.findById(id).orElseThrow(RequirementNotFoundException::new);
-            requirementList.add(req);
-        });
-        report.setReportRequirements(requirementList);
+        report.setReportRequirements(loadRequirements(request.getRequirementIds()));
 
-        Set<Measurement> measurementSet = new HashSet<>();
-        request.getMeasurements().forEach((measureDto) -> {
-            Measurement measure = measurementMapper.toEntity(measureDto);
+        report.getMeasurements().clear();
+        request.getMeasurements().forEach(m -> {
+            var measure = measurementMapper.toEntity(m);
             measure.setReport(report);
-            measurementSet.add(measure);
+            report.getMeasurements().add(measure);
         });
-        report.setMeasurements(measurementSet);
 
         reportRepository.save(report);
-        return reportMapper.toDto(report);
+        return toFullDto(report);
     }
 
     @Transactional
-    public void deleteReport(UUID id, UUID userId) {
-        var report = reportRepository.findById(id)
-                .filter(r -> r.getUserId().equals(userId))
+    public void deleteReport(UUID orgId, UUID reportId) {
+        var report = reportRepository.findByIdAndOrgId(reportId, orgId)
                 .orElseThrow(ReportNotFoundException::new);
         reportRepository.delete(report);
     }
 
-    private ReportDto toDtoWithOwner(Report report) {
+    private Set<Requirement> loadRequirements(Collection<UUID> ids) {
+        var uniqueIds = new HashSet<>(ids);
+        var requirements = requirementRepository.findAllById(uniqueIds);
+        if (requirements.size() != uniqueIds.size()) {
+            throw new RequirementNotFoundException();
+        }
+        return new HashSet<>(requirements);
+    }
+
+    private ReportDto toFullDto(Report report) {
         ReportDto dto = reportMapper.toDto(report);
-        userRepository.findById(report.getUserId())
-                .ifPresent(u -> dto.setUserName(u.getName()));
+
+        if (report.getUserId() != null) {
+            userRepository.findById(report.getUserId()).ifPresent(u -> dto.setUserName(u.getName()));
+        }
+
+        var requirementDtos = report.getReportRequirements().stream()
+                .map(requirementMapper::toDto)
+                .toList();
+        dto.setRequirements(requirementDtos);
+
+        var measurementDtos = report.getMeasurements().stream()
+                .map(measurementMapper::toDto)
+                .toList();
+        dto.setMeasurements(measurementDtos);
+
         return dto;
     }
 

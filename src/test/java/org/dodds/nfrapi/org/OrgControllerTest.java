@@ -12,9 +12,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -29,7 +31,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(OrgController.class)
 @AutoConfigureMockMvc(addFilters = false)   // skip JWT/security filters for now
+@Import(OrgControllerTest.MethodSecurityConfig.class)
 public class OrgControllerTest {
+
+    @TestConfiguration
+    @EnableMethodSecurity
+    static class MethodSecurityConfig { }
 
     private UUID userId;
     private String userEmail;
@@ -46,6 +53,9 @@ public class OrgControllerTest {
     @MockitoBean
     InvitationService invitationService;
 
+    @MockitoBean(name = "orgAccessGuard")
+    OrgAccessGuard orgAccessGuard;   // @MockBean if you're on Boot
+
     @MockitoBean
     JwtService jwtService;   // JwtAuthenticationFilter is a @Component and needs it
 
@@ -54,6 +64,8 @@ public class OrgControllerTest {
         userId = UUID.randomUUID();
         userEmail = "test.user@domain.com";
         loginAs(Role.USER);
+        when(orgAccessGuard.isMember(any(), any())).thenReturn(true);
+        when(orgAccessGuard.isAdmin(any(), any())).thenReturn(true);
     }
     
     @AfterEach
@@ -66,7 +78,7 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
         var org = OrgDto.builder().id(orgId).name("Org 1").slug("org-1").build();
 
-        when(orgService.getOrganization(orgId, userId)).thenReturn(org);
+        when(orgService.getOrganization(orgId)).thenReturn(org);
 
         mockMvc.perform(get("/organizations/{id}", orgId))
                 .andExpect(status().isOk())
@@ -78,7 +90,7 @@ public class OrgControllerTest {
     @Test
     void shouldReturn404WhenOrgNotFound() throws Exception {
         var orgId = UUID.randomUUID();
-        when(orgService.getOrganization(orgId, userId)).thenThrow(new OrganizationNotFoundException());
+        when(orgService.getOrganization(orgId)).thenThrow(new OrganizationNotFoundException());
 
         mockMvc.perform(get("/organizations/{id}", orgId))
                 .andExpect(status().isNotFound())
@@ -140,7 +152,7 @@ public class OrgControllerTest {
                 .email("test.user@domain.com")
                 .build();
 
-        when(orgService.getMembersForOrganization(orgId, userId, true, "name")).thenReturn(List.of(memberDto));
+        when(orgService.getMembersForOrganization(orgId, "name")).thenReturn(List.of(memberDto));
 
         mockMvc.perform(get("/organizations/{id}/members", orgId).param("sort", "name"))
                 .andExpect(status().isOk())
@@ -153,10 +165,11 @@ public class OrgControllerTest {
     void shouldNotGetAllOrgMembersOrgForbidden() throws Exception {
         var orgId = UUID.randomUUID();
 
-        when(orgService.getMembersForOrganization(orgId, userId, false, "name")).thenThrow(new AccessDeniedException("Current user is not an ORG_ADMIN"));
+        when(orgAccessGuard.isMember(eq(orgId), any())).thenReturn(false);
 
         mockMvc.perform(get("/organizations/{id}/members", orgId).param("sort", "name"))
                 .andExpect(status().isForbidden());
+        verifyNoInteractions(orgService);
     }
 
     @Test
@@ -164,7 +177,7 @@ public class OrgControllerTest {
         loginAs(Role.ADMIN);
         var orgId = UUID.randomUUID();
 
-        when(orgService.getMembersForOrganization(orgId, userId, true, "name")).thenThrow(new OrganizationNotFoundException());
+        when(orgService.getMembersForOrganization(orgId, "name")).thenThrow(new OrganizationNotFoundException());
 
         mockMvc.perform(get("/organizations/{id}/members", orgId).param("sort", "name"))
                 .andExpect(status().isNotFound());
@@ -193,7 +206,7 @@ public class OrgControllerTest {
                 .member(memberDto)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail,true, request)).thenReturn(addMemberResult);
+        when(orgService.addMemberToOrganizationByEmail(orgId, userEmail,request)).thenReturn(addMemberResult);
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -227,7 +240,7 @@ public class OrgControllerTest {
                 .member(memberDto)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenReturn(addMemberResult);
+        when(orgService.addMemberToOrganizationByEmail(orgId, userEmail, request)).thenReturn(addMemberResult);
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -248,7 +261,7 @@ public class OrgControllerTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenThrow(new UserNotFoundException());
+        when(orgService.addMemberToOrganizationByEmail(orgId, userEmail, request)).thenThrow(new UserNotFoundException());
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -265,7 +278,7 @@ public class OrgControllerTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenThrow(new UserExistsInOrganizationException());
+        when(orgService.addMemberToOrganizationByEmail(orgId, userEmail, request)).thenThrow(new UserExistsInOrganizationException());
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -274,7 +287,7 @@ public class OrgControllerTest {
     }
 
     @Test
-    void shouldNotAddAnExistingUserToAnOrgAccessDenied() throws Exception {
+    void shouldNotAddAnExistingUserToAnOrgForbidden() throws Exception {
         var orgId = UUID.randomUUID();
 
         var request = AddMemberToOrgRequest.builder()
@@ -282,12 +295,13 @@ public class OrgControllerTest {
                 .orgRole(OrgRole.ORG_ADMIN)
                 .build();
 
-        when(orgService.addMemberToOrganizationByEmail(orgId, userId, userEmail, false, request)).thenThrow(new AccessDeniedException("Current user is not an ORG_ADMIN"));
+        when(orgAccessGuard.isAdmin(eq(orgId), any())).thenReturn(false);
 
         mockMvc.perform(post("/organizations/{id}/members", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isForbidden());
+        verifyNoInteractions(orgService);
     }
 
     @Test
@@ -320,7 +334,7 @@ public class OrgControllerTest {
                 .email("test.user@domain.com")
                 .build();
 
-        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), eq(userId), eq(true), any(UpdateMemberRoleRequest.class))).thenReturn(memberDto);
+        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), any(UpdateMemberRoleRequest.class))).thenReturn(memberDto);
         mockMvc.perform(patch("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -345,7 +359,7 @@ public class OrgControllerTest {
                 .email("test.user@domain.com")
                 .build();
 
-        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), eq(userId), eq(false), any(UpdateMemberRoleRequest.class))).thenReturn(memberDto);
+        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), any(UpdateMemberRoleRequest.class))).thenReturn(memberDto);
         mockMvc.perform(patch("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -364,7 +378,7 @@ public class OrgControllerTest {
 
         var request = UpdateMemberRoleRequest.builder().orgRole(OrgRole.ORG_ADMIN).build();
 
-        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), eq(userId), eq(true), any(UpdateMemberRoleRequest.class))).thenThrow(new OrganizationNotFoundException());
+        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), any(UpdateMemberRoleRequest.class))).thenThrow(new OrganizationNotFoundException());
         mockMvc.perform(patch("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -379,7 +393,7 @@ public class OrgControllerTest {
 
         var request = UpdateMemberRoleRequest.builder().orgRole(OrgRole.ORG_ADMIN).build();
 
-        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), eq(userId), eq(true), any(UpdateMemberRoleRequest.class))).thenThrow(new MemberNotFoundException());
+        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), any(UpdateMemberRoleRequest.class))).thenThrow(new MemberNotFoundException());
         mockMvc.perform(patch("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -394,7 +408,7 @@ public class OrgControllerTest {
 
         var request = UpdateMemberRoleRequest.builder().orgRole(OrgRole.ORG_ADMIN).build();
 
-        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), eq(userId), eq(true), any(UpdateMemberRoleRequest.class))).thenThrow(new LastOrgAdminException());
+        when(orgService.updateMemberRole(eq(orgId), eq(targetUserId), any(UpdateMemberRoleRequest.class))).thenThrow(new LastOrgAdminException());
 
         mockMvc.perform(patch("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -412,7 +426,7 @@ public class OrgControllerTest {
         mockMvc.perform(delete("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId))
                         .andExpect(status().isNoContent());
 
-        verify(orgService).removeMember(orgId, targetUserId, userId, true);
+        verify(orgService).removeMember(orgId, targetUserId);
     }
 
     @Test
@@ -423,7 +437,7 @@ public class OrgControllerTest {
 
         doThrow(LastOrgAdminException.class)
                 .when(orgService)
-                .removeMember(orgId, targetUserId, userId, true);
+                .removeMember(orgId, targetUserId);
 
         mockMvc.perform(delete("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId))
                 .andExpect(status().isConflict());
@@ -437,7 +451,7 @@ public class OrgControllerTest {
 
         doThrow(MemberNotFoundException.class)
                 .when(orgService)
-                .removeMember(orgId, targetUserId, userId, true);
+                .removeMember(orgId, targetUserId);
 
         mockMvc.perform(delete("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId))
                 .andExpect(status().isNotFound());
@@ -451,7 +465,7 @@ public class OrgControllerTest {
 
         doThrow(OrganizationNotFoundException.class)
                 .when(orgService)
-                .removeMember(orgId, targetUserId, userId, true);
+                .removeMember(orgId, targetUserId);
 
         mockMvc.perform(delete("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId))
                 .andExpect(status().isNotFound());
@@ -463,12 +477,11 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
         var targetUserId = UUID.randomUUID();
 
-        doThrow(AccessDeniedException.class)
-                .when(orgService)
-                .removeMember(orgId, targetUserId, userId, true);
+        when(orgAccessGuard.isAdmin(eq(orgId), any())).thenReturn(false);
 
         mockMvc.perform(delete("/organizations/{orgId}/members/{targetUserId}", orgId, targetUserId))
                 .andExpect(status().isForbidden());
+        verify(orgAccessGuard).isAdmin(any(), any());
     }
 
     @Test
@@ -477,7 +490,7 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
 
         var dto = InvitationDto.builder().id(UUID.randomUUID()).orgId(orgId).email("invitee@domain.com").build();
-        when(invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING, userId, true)).thenReturn(List.of(dto));
+        when(invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING)).thenReturn(List.of(dto));
 
         mockMvc.perform(get("/organizations/{orgId}/invitations", orgId).param("status", "PENDING"))
                 .andExpect(status().isOk())
@@ -492,7 +505,7 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
 
         var dto = InvitationDto.builder().id(UUID.randomUUID()).orgId(orgId).email("invitee@domain.com").build();
-        when(invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING, userId, true)).thenReturn(List.of(dto));
+        when(invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING)).thenReturn(List.of(dto));
 
         mockMvc.perform(get("/organizations/{orgId}/invitations", orgId))
                 .andExpect(status().isOk())
@@ -521,7 +534,7 @@ public class OrgControllerTest {
         mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
                 .andExpect(status().isNoContent());
 
-        verify(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+        verify(invitationService).revokeInvitation(inviteId, orgId);
     }
 
     @Test
@@ -530,22 +543,23 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
-        doThrow(InvitationNotFoundException.class).when(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+        doThrow(InvitationNotFoundException.class).when(invitationService).revokeInvitation(inviteId, orgId);
 
         mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void shouldNotRevokeInvitationAccessDenied() throws Exception {
+    void shouldNotRevokeInvitationForbidden() throws Exception {
         loginAs(Role.ADMIN);
         var orgId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
-        doThrow(AccessDeniedException.class).when(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+        when(orgAccessGuard.isAdmin(eq(orgId), any())).thenReturn(false);
 
         mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
                 .andExpect(status().isForbidden());
+        verifyNoInteractions(invitationService);
     }
 
     @Test
@@ -564,7 +578,7 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
-        doThrow(InvitationNotPendingException.class).when(invitationService).revokeInvitation(inviteId, orgId, userId, true);
+        doThrow(InvitationNotPendingException.class).when(invitationService).revokeInvitation(inviteId, orgId);
 
         mockMvc.perform(delete("/organizations/{orgId}/invitations/{inviteId}", orgId, inviteId))
                 .andExpect(status().isConflict());
@@ -577,7 +591,7 @@ public class OrgControllerTest {
         var inviteId = UUID.randomUUID();
 
         var dto = InvitationDto.builder().id(inviteId).orgId(orgId).email("test.user@domain.com").status(InvitationStatus.PENDING).build();
-        when(invitationService.resendInvitation(inviteId, orgId, userId, true)).thenReturn(dto);
+        when(invitationService.resendInvitation(inviteId, orgId)).thenReturn(dto);
 
         mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
                 .andExpect(status().isOk())
@@ -585,7 +599,7 @@ public class OrgControllerTest {
                 .andExpect(jsonPath("$.email").value("test.user@domain.com"))
                 .andExpect(jsonPath("$.tokenHash").doesNotExist());
 
-        verify(invitationService).resendInvitation(inviteId, orgId, userId, true);
+        verify(invitationService).resendInvitation(inviteId, orgId);
     }
 
     @Test
@@ -594,7 +608,7 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
-        doThrow(InvitationNotFoundException.class).when(invitationService).resendInvitation(inviteId, orgId, userId, true);
+        doThrow(InvitationNotFoundException.class).when(invitationService).resendInvitation(inviteId, orgId);
 
         mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
                 .andExpect(status().isNotFound());
@@ -606,7 +620,7 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
-        doThrow(InvitationNotPendingException.class).when(invitationService).resendInvitation(inviteId, orgId, userId, true);
+        doThrow(InvitationNotPendingException.class).when(invitationService).resendInvitation(inviteId, orgId);
 
         mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
                 .andExpect(status().isConflict());
@@ -618,10 +632,11 @@ public class OrgControllerTest {
         var orgId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
-        doThrow(new AccessDeniedException("boom")).when(invitationService).resendInvitation(inviteId, orgId, userId, false);
+        when(orgAccessGuard.isAdmin(eq(orgId), any())).thenReturn(false);
 
         mockMvc.perform(post("/organizations/{orgId}/invitations/{inviteId}/resend", orgId, inviteId))
                 .andExpect(status().isForbidden());
+        verifyNoInteractions(invitationService);
     }
 
     @Test

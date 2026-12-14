@@ -16,4 +16,5 @@ public class OrgMembershipDto {
     private String name;
     private String slug;
     private OrgRole orgRole;
+    private boolean personal;
 }

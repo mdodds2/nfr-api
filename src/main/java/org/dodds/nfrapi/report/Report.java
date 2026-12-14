@@ -3,7 +3,8 @@ package org.dodds.nfrapi.report;
 import jakarta.persistence.*;
 import lombok.*;
 import org.dodds.nfrapi.requirement.Requirement;
-import org.hibernate.annotations.GeneratedColumn;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -16,7 +17,6 @@ import java.util.*;
 @Builder
 @Table(name = "reports")
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-
 public class Report {
     @Id
     @EqualsAndHashCode.Include
@@ -24,7 +24,10 @@ public class Report {
     @Column(name = "id")
     private UUID id;
 
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "org_id", nullable = false)
+    private UUID orgId;
+
+    @Column(name = "user_id", nullable = true)
     private UUID userId;
 
     @Column(name = "name", nullable = false)
@@ -33,26 +36,27 @@ public class Report {
     @Column(name = "description", nullable = false)
     private String description;
 
-    @GeneratedColumn(value = "1")
-    @Column(name = "is_active", insertable = false, nullable = false)
-    private Boolean active;
+    @Builder.Default
+    @Column(name = "is_active", nullable = false)
+    private Boolean active = true;
 
-    @GeneratedColumn(value = "CURRENT_TIMESTAMP")
-    @Column(name = "created_at", insertable = false, updatable = false, nullable = false)
+    @CreationTimestamp
+    @Column(name = "created_at", updatable = false, nullable = false)
     private LocalDateTime createdAt;
 
-    @GeneratedColumn(value = "CURRENT_TIMESTAMP")
-    @Column(name = "modified_at", insertable = false, updatable = false, nullable = false)
+    @UpdateTimestamp
+    @Column(name = "modified_at", nullable = false)
     private LocalDateTime modifiedAt;
 
+    @Builder.Default
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(name = "reports_requirements",
             joinColumns = @JoinColumn(name = "report_id"),
             inverseJoinColumns = @JoinColumn(name = "requirement_id"))
-    private List<Requirement> reportRequirements;
+    private Set<Requirement> reportRequirements = new HashSet<>();
 
     @Builder.Default
-    @OneToMany(mappedBy = "report", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "report", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
     private Set<Measurement> measurements = new HashSet<>();
 
 

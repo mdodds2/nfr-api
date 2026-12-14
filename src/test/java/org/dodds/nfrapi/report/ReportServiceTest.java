@@ -5,6 +5,7 @@ import org.dodds.nfrapi.users.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -47,6 +48,7 @@ class ReportServiceTest {
 
         // Arrange
         var userId = UUID.randomUUID();
+        var orgId = UUID.randomUUID();
         var requirementId = UUID.randomUUID();
         var requirement = Requirement.builder().id(requirementId).title("Requirement 1").build();
         var requirementsDto = List.of(RequirementDto.builder().id(requirementId).title("Title 1").build());
@@ -73,27 +75,31 @@ class ReportServiceTest {
                 requirements(requirementsDto).
                 measurements(measurementsDto).build();
 
-        when(reportRepository.existsByUserIdAndName(userId, request.getName())).thenReturn(false);
-        when(requirementRepository.findById(requirementId)).thenReturn(Optional.of(requirement));
+        when(reportRepository.existsByOrgIdAndName(orgId, request.getName())).thenReturn(false);
+        when(requirementRepository.findAllById(any())).thenReturn(List.of(requirement));
         when(reportMapper.toEntity(request)).thenReturn(report);
         when(reportMapper.toDto(report)).thenReturn(dto);
         when(measurementMapper.toEntity(measurementDto)).thenReturn(measurement);
 
         // Act
-        ReportDto result = reportService.createReport(userId, request);
+        ReportDto result = reportService.createReport(orgId, userId, request);
 
         // Assert
         assertEquals(request.getName(), result.getName());
         assertEquals(userId, result.getUserId());
-        verify(reportRepository).save(report);
+
+        var captor = ArgumentCaptor.forClass(Report.class);
+        verify(reportRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getMeasurements()).hasSize(1);
     }
 
     @DisplayName("shouldThrowDuplicateReportWhenNameExistsForUser")
     @Test
     void shouldThrowDuplicateReportWhenNameExistsForUser() {
-
-        UUID userId = UUID.randomUUID();
         // Arrange
+        UUID userId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+
         CreateReportRequest request = CreateReportRequest.builder()
                 .name("project name")
                 .description("project description")
@@ -101,38 +107,38 @@ class ReportServiceTest {
                 .measurements(List.of())
                 .build();
 
-        when(reportRepository.existsByUserIdAndName(any(), any())).thenReturn(true);
+        when(reportRepository.existsByOrgIdAndName(any(), any())).thenReturn(true);
 
         // Act
 
         // Assert
-        assertThrows(DuplicateReportException.class, () -> reportService.createReport(userId, request));
-        verify(reportRepository, never()).save(any());
+        assertThrows(DuplicateReportException.class, () -> reportService.createReport(orgId, userId, request));
+        verify(reportRepository, never()).saveAndFlush(any());
     }
 
     @DisplayName("Should return a report")
     @Test
     void shouldReturnReportWhenIdExists() {
         UUID reportId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
 
         Requirement requirement = Requirement.builder().id(UUID.randomUUID()).build();
         Measurement measurement = Measurement.builder().id(UUID.randomUUID()).build();
         Report report = Report.builder()
                 .id(reportId)
-                .userId(userId)
+                .userId(UUID.randomUUID())
                 .name("report name")
-                .reportRequirements(List.of(requirement))
+                .reportRequirements(Set.of(requirement))
                 .measurements(Set.of(measurement)).build();
 
         RequirementDto requirementDto = RequirementDto.builder().id(requirement.getId()).build();
         MeasurementDto measurementDto = new MeasurementDto(/* fill in its fields */);
 
-        when(reportRepository.findById(reportId)).thenReturn(Optional.of(report));
+        when(reportRepository.findByIdAndOrgId(reportId, orgId)).thenReturn(Optional.of(report));
         when(reportMapper.toDto(report)).thenReturn(ReportDto.builder().id(UUID.randomUUID()).build());
         when(requirementMapper.toDto(requirement)).thenReturn(requirementDto);
         when(measurementMapper.toDto(measurement)).thenReturn(measurementDto);
-        ReportDto result = reportService.getReport(reportId, userId);
+        ReportDto result = reportService.getReport(orgId, reportId);
 
         assertThat(result.getRequirements()).containsExactly(requirementDto);
         assertThat(result.getMeasurements()).containsExactly(measurementDto);
@@ -142,14 +148,14 @@ class ReportServiceTest {
     @Test
     void getReportNotFound() {
         // Arrange
+        UUID orgId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
-        when(reportRepository.findById(reportId)).thenReturn(Optional.empty());
+        when(reportRepository.findByIdAndOrgId(reportId, orgId)).thenReturn(Optional.empty());
 
         // Act
 
         // Assert
-        assertThrows(ReportNotFoundException.class, () -> reportService.getReport(reportId, userId));
+        assertThrows(ReportNotFoundException.class, () -> reportService.getReport(orgId, reportId));
     }
 
     @DisplayName("Create report with an unknown requirement id")
@@ -157,6 +163,7 @@ class ReportServiceTest {
     void createReportWithAnUnknownRequirementId() {
         // Arrange
         UUID userId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
         UUID unknownReqtId = UUID.randomUUID();
         CreateReportRequest request = CreateReportRequest.builder()
                 .name("project name")
@@ -167,32 +174,30 @@ class ReportServiceTest {
 
         Report report = Report.builder().name(request.getName()).build();
 
-        when(reportRepository.existsByUserIdAndName(any(), any())).thenReturn(false);
+        when(reportRepository.existsByOrgIdAndName(any(), any())).thenReturn(false);
         when(reportMapper.toEntity(request)).thenReturn(report);
-        when(requirementRepository.findById(unknownReqtId)).thenReturn(Optional.empty());
 
         // Act + Assert
-        assertThrows(RequirementNotFoundException.class, () -> reportService.createReport(userId, request));
-        verify(reportRepository, never()).save(any());
+        assertThrows(RequirementNotFoundException.class, () -> reportService.createReport(orgId, userId, request));
+        verify(reportRepository, never()).saveAndFlush(any());
     }
 
     @DisplayName("Delete report - report found")
     @Test
     void deleteReportFound() {
         // Arrange
+        UUID orgId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
         Report report = Report.builder()
                 .id(reportId)
-                .userId(userId)
+                .userId(UUID.randomUUID())
                 .name("report name")
-                .reportRequirements(List.of())
-                .measurements(Set.of())
                 .build();
 
+        when(reportRepository.findByIdAndOrgId(reportId, orgId)).thenReturn(Optional.of(report));
+
         // Act
-        when(reportRepository.findById(reportId)).thenReturn(Optional.of(report));
-        reportService.deleteReport(reportId, userId);
+        reportService.deleteReport(orgId, reportId);
 
         // Assert
         verify(reportRepository).delete(report);
@@ -203,15 +208,18 @@ class ReportServiceTest {
     void deleteReportNotFound() {
         // Arrange
         UUID reportId = UUID.randomUUID();
-        UUID userId = UUID.randomUUID();
-        Report report = Report.builder().id(reportId).name("report name").reportRequirements(List.of()).measurements(Set.of()).build();
+        UUID orgId = UUID.randomUUID();
+        Report report = Report.builder()
+                .id(reportId)
+                .name("report name")
+                .build();
 
-        when(reportRepository.findById(reportId)).thenReturn(Optional.empty());
+        when(reportRepository.findByIdAndOrgId(reportId, orgId)).thenReturn(Optional.empty());
 
         // Act
 
         // Assert
-        assertThrows(ReportNotFoundException.class, () -> reportService.deleteReport(reportId, userId));
+        assertThrows(ReportNotFoundException.class, () -> reportService.deleteReport(orgId, reportId));
         verify(reportRepository, never()).delete(report);
     }
 
@@ -220,6 +228,7 @@ class ReportServiceTest {
         // Arrange
         var reportId = UUID.randomUUID();
         var userId = UUID.randomUUID();
+        var orgId = UUID.randomUUID();
         var requirementId = UUID.randomUUID();
         var requirement = Requirement.builder().id(requirementId).title("Requirement 1").build();
         var requirementsDto = List.of(RequirementDto.builder().id(requirementId).title("Title 1").build());
@@ -232,8 +241,6 @@ class ReportServiceTest {
                 .id(reportId)
                 .userId(userId)
                 .name("report name")
-                .reportRequirements(List.of())
-                .measurements(Set.of())
                 .build();
 
         UpdateReportRequest request = UpdateReportRequest.builder()
@@ -253,13 +260,14 @@ class ReportServiceTest {
                 .measurements(measurementsDto)
                 .build();
 
-        when(reportRepository.findById(reportId)).thenReturn(Optional.of(report));
-        when(requirementRepository.findById(requirementId)).thenReturn(Optional.of(requirement));
+        when(reportRepository.existsByOrgIdAndNameAndIdNot(orgId, "report name", reportId)).thenReturn(false);
+        when(reportRepository.findByIdAndOrgId(reportId, orgId)).thenReturn(Optional.of(report));
+        when(requirementRepository.findAllById(any())).thenReturn(List.of(requirement));
         when(reportMapper.toDto(report)).thenReturn(reportDto);
         when(measurementMapper.toEntity(measurementDto)).thenReturn(measurement);
 
         // Act
-        ReportDto result = reportService.updateReport(reportId, userId, request);
+        ReportDto result = reportService.updateReport(orgId, reportId, request);
 
         // Assert
         assertEquals(userId, result.getUserId());
@@ -272,44 +280,46 @@ class ReportServiceTest {
     void shouldNotUpdateReportNotFound() {
         // Arrange
         var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var report = Report.builder().id(reportId).name("report name").reportRequirements(List.of()).measurements(Set.of()).build();
+        var orgId = UUID.randomUUID();
+        var report = Report.builder()
+                .id(reportId)
+                .name("report name")
+                .build();
         var request = UpdateReportRequest.builder()
                 .name("report name")
                 .description("reportDescription")
-                .requirementIds(List.of())
-                .measurements(List.of())
+                .requirementIds(new ArrayList<>())
+                .measurements(new ArrayList<>())
                 .build();
 
-        when(reportRepository.findById(reportId)).thenReturn(Optional.empty());
+        when(reportRepository.findByIdAndOrgId(reportId, orgId)).thenReturn(Optional.empty());
 
-        // Act
-
-        // Assert
-        assertThrows(ReportNotFoundException.class, () -> reportService.updateReport(reportId, userId, request));
+        // Act & Assert
+        assertThrows(ReportNotFoundException.class, () -> reportService.updateReport(orgId, reportId, request));
         verify(reportRepository, never()).save(report);
     }
 
     @Test
     void shouldGetAllReportsSortedByName() {
+        var orgId = UUID.randomUUID();
         var requirement = Requirement.builder().id(UUID.randomUUID()).build();
         var measurement = Measurement.builder().id(UUID.randomUUID()).build();
         var report = Report.builder()
                 .id(UUID.randomUUID())
                 .name("report")
-                .reportRequirements(List.of(requirement))
+                .reportRequirements(Set.of(requirement))
                 .measurements(Set.of(measurement))
                 .build();
         var reportDto = ReportDto.builder().id(report.getId()).name("report").build();
         var requirementDto = RequirementDto.builder().id(requirement.getId()).build();
         var measurementDto = MeasurementDto.builder().id(measurement.getId()).build();
 
-        when(reportRepository.findAllByUserId(any(), eq(Sort.by("name")))).thenReturn(List.of(report));
+        when(reportRepository.findAllByOrgId(orgId, Sort.by("name"))).thenReturn(List.of(report));
         when(reportMapper.toDto(report)).thenReturn(reportDto);
         when(requirementMapper.toDto(requirement)).thenReturn(requirementDto);
         when(measurementMapper.toDto(measurement)).thenReturn(measurementDto);
 
-        var result = reportService.getAllReports(UUID.randomUUID(), "name");
+        var result = reportService.getAllReportsForOrg(orgId, "name");
 
         assertThat(result).containsExactly(reportDto);
         assertThat(reportDto.getRequirements()).containsExactly(requirementDto);
@@ -318,24 +328,25 @@ class ReportServiceTest {
 
     @Test
     void shouldGetAllReportsSortedByCreatedAt() {
+        var orgId = UUID.randomUUID();
         var requirement = Requirement.builder().id(UUID.randomUUID()).build();
         var measurement = Measurement.builder().id(UUID.randomUUID()).build();
         var report = Report.builder()
                 .id(UUID.randomUUID())
                 .name("report")
-                .reportRequirements(List.of(requirement))
+                .reportRequirements(Set.of(requirement))
                 .measurements(Set.of(measurement))
                 .build();
         var reportDto = ReportDto.builder().id(report.getId()).name("report").build();
         var requirementDto = RequirementDto.builder().id(requirement.getId()).build();
         var measurementDto = MeasurementDto.builder().id(measurement.getId()).build();
 
-        when(reportRepository.findAllByUserId(any(), eq(Sort.by("createdAt")))).thenReturn(List.of(report));
+        when(reportRepository.findAllByOrgId(orgId, Sort.by("createdAt"))).thenReturn(List.of(report));
         when(reportMapper.toDto(report)).thenReturn(reportDto);
         when(requirementMapper.toDto(requirement)).thenReturn(requirementDto);
         when(measurementMapper.toDto(measurement)).thenReturn(measurementDto);
 
-        var result = reportService.getAllReports(UUID.randomUUID(), "createdAt");
+        var result = reportService.getAllReportsForOrg(orgId, "createdAt");
 
         assertThat(result).containsExactly(reportDto);
         assertThat(reportDto.getRequirements()).containsExactly(requirementDto);
@@ -349,19 +360,19 @@ class ReportServiceTest {
         var report = Report.builder()
                 .id(UUID.randomUUID())
                 .name("report")
-                .reportRequirements(List.of(requirement))
+                .reportRequirements(Set.of(requirement))
                 .measurements(Set.of(measurement))
                 .build();
         var reportDto = ReportDto.builder().id(report.getId()).name("report").build();
         var requirementDto = RequirementDto.builder().id(requirement.getId()).build();
         var measurementDto = MeasurementDto.builder().id(measurement.getId()).build();
 
-        when(reportRepository.findAllByUserId(any(), eq(Sort.by("name")))).thenReturn(List.of(report));
+        when(reportRepository.findAllByOrgId(any(), eq(Sort.by("name")))).thenReturn(List.of(report));
         when(reportMapper.toDto(report)).thenReturn(reportDto);
         when(requirementMapper.toDto(requirement)).thenReturn(requirementDto);
         when(measurementMapper.toDto(measurement)).thenReturn(measurementDto);
 
-        var result = reportService.getAllReports(UUID.randomUUID(), "other");
+        var result = reportService.getAllReportsForOrg(UUID.randomUUID(), "other");
 
         assertThat(result).containsExactly(reportDto);
         assertThat(reportDto.getRequirements()).containsExactly(requirementDto);
@@ -370,24 +381,25 @@ class ReportServiceTest {
 
     @Test
     void shouldGetAllReportsSortedByNull() {
+        var orgId = UUID.randomUUID();
         var requirement = Requirement.builder().id(UUID.randomUUID()).build();
         var measurement = Measurement.builder().id(UUID.randomUUID()).build();
         var report = Report.builder()
                 .id(UUID.randomUUID())
                 .name("report")
-                .reportRequirements(List.of(requirement))
+                .reportRequirements(Set.of(requirement))
                 .measurements(Set.of(measurement))
                 .build();
         var reportDto = ReportDto.builder().id(report.getId()).name("report").build();
         var requirementDto = RequirementDto.builder().id(requirement.getId()).build();
         var measurementDto = MeasurementDto.builder().id(measurement.getId()).build();
 
-        when(reportRepository.findAllByUserId(any(), eq(Sort.by("name")))).thenReturn(List.of(report));
+        when(reportRepository.findAllByOrgId(orgId, Sort.by("name"))).thenReturn(List.of(report));
         when(reportMapper.toDto(report)).thenReturn(reportDto);
         when(requirementMapper.toDto(requirement)).thenReturn(requirementDto);
         when(measurementMapper.toDto(measurement)).thenReturn(measurementDto);
 
-        var result = reportService.getAllReports(UUID.randomUUID(), null);
+        var result = reportService.getAllReportsForOrg(orgId, null);
 
         assertThat(result).containsExactly(reportDto);
         assertThat(reportDto.getRequirements()).containsExactly(requirementDto);
@@ -395,54 +407,29 @@ class ReportServiceTest {
     }
 
     @Test
-    void shouldNotUpdateReportWrongUser() {
-        // Arrange
-        var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var report = Report.builder()
-                .id(reportId)
-                .userId(UUID.randomUUID())
-                .name("report name")
-                .reportRequirements(List.of())
-                .measurements(Set.of())
-                .build();
+    void shouldNotCreateReportDuplicateName() {
+        var orgId = UUID.randomUUID();
+        var request = CreateReportRequest.builder().name("Dup").build();
 
-        var request = UpdateReportRequest.builder()
-                .name("report name")
-                .description("reportDescription")
-                .requirementIds(List.of())
-                .measurements(List.of())
-                .build();
+        when(reportRepository.existsByOrgIdAndName(orgId, "Dup")).thenReturn(true);
 
-        when(reportRepository.findById(reportId)).thenReturn(Optional.of(report));
-
-        // Act
-
-        // Assert
-        assertThrows(ReportNotFoundException.class, () -> reportService.updateReport(reportId, userId, request));
-        verify(reportRepository, never()).save(any());
+        assertThrows(DuplicateReportException.class,
+                () -> reportService.createReport(orgId, UUID.randomUUID(), request));
+        verify(reportRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(reportMapper, requirementRepository);
     }
 
     @Test
-    void shouldNotDeleteReportWrongUser() {
-        // Arrange
+    void shouldNotUpdateReportDuplicateName() {
+        var orgId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var report = Report.builder()
-                .id(reportId)
-                .userId(UUID.randomUUID())
-                .name("report name")
-                .reportRequirements(List.of())
-                .measurements(Set.of())
-                .build();
+        var request = UpdateReportRequest.builder().name("Dup").build();
 
-        when(reportRepository.findById(reportId)).thenReturn(Optional.of(report));
+        when(reportRepository.existsByOrgIdAndNameAndIdNot(orgId, "Dup", reportId)).thenReturn(true);
 
-        // Act
-
-        // Assert
-        assertThrows(ReportNotFoundException.class, () -> reportService.deleteReport(reportId, userId));
-        verify(reportRepository, never()).delete(any());
+        assertThrows(DuplicateReportException.class,
+                () -> reportService.updateReport(orgId, reportId, request));
+        verify(reportRepository, never()).findByIdAndOrgId(any(), any());
+        verify(reportRepository, never()).save(any());
     }
-
 }

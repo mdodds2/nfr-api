@@ -11,7 +11,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
@@ -63,7 +62,7 @@ public class InvitationServiceTest {
     PasswordEncoder passwordEncoder;
 
     @Mock
-    OrgAccessGuard orgAccessGuard;
+    PersonalOrgService personalOrgService;
 
     @Mock
     ApplicationEventPublisher eventPublisher;
@@ -295,6 +294,7 @@ public class InvitationServiceTest {
         when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
         when(userRepository.existsByEmail(invitation.getEmail())).thenReturn(false);
         when(orgRepository.getReferenceById(orgId)).thenReturn(org);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         invitationService.registerFromInvitation(request);
 
@@ -311,6 +311,45 @@ public class InvitationServiceTest {
 
         verify(invitationRepository).save(any(Invitation.class));
         assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.ACCEPTED);
+
+        verify(personalOrgService).createFor(userCaptor.getValue());
+    }
+
+    @Test
+    void shouldRegisterFromInvitationAsOrgAdmin() {
+        var orgId = UUID.randomUUID();
+
+        var request = RegisterInvitationRequest.builder()
+                .token(token)
+                .name("Test User")
+                .password("super_secret")
+                .build();
+
+        var org = Organization.builder()
+                .id(orgId)
+                .name("Test Organization")
+                .slug("test-organization")
+                .build();
+
+        var invitation = pendingInvitation(orgId);
+        invitation.setOrgRole(OrgRole.ORG_ADMIN);
+
+        when(passwordEncoder.encode("super_secret")).thenReturn("ENCODED");
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
+        when(userRepository.existsByEmail(invitation.getEmail())).thenReturn(false);
+        when(orgRepository.getReferenceById(orgId)).thenReturn(org);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        invitationService.registerFromInvitation(request);
+
+        verify(userRepository).save(userCaptor.capture());
+        assertThat(userCaptor.getValue().getRole()).isEqualTo(Role.USER);
+
+        verify(membershipRepository).save(membershipCaptor.capture());
+        assertThat(membershipCaptor.getValue().getOrganization()).isEqualTo(org);
+        assertThat(membershipCaptor.getValue().getUser()).isSameAs(userCaptor.getValue());
+        assertThat(membershipCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.ORG_ADMIN);
     }
 
     @Test
@@ -333,6 +372,7 @@ public class InvitationServiceTest {
         verify(userRepository, never()).save(any(User.class));
         verify(membershipRepository, never()).save(any(OrgMembership.class));
         verify(invitationRepository, never()).save(any(Invitation.class));
+        verify(personalOrgService, never()).createFor(any());
     }
 
     @Test
@@ -446,7 +486,6 @@ public class InvitationServiceTest {
     @Test
     void shouldReturnAListOfInvitationsForAnOrg() {
         var orgId = UUID.randomUUID();
-        var callerId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
         var invitation = Invitation.builder()
@@ -462,85 +501,64 @@ public class InvitationServiceTest {
         when(invitationRepository.findByOrgIdAndStatus(orgId, InvitationStatus.PENDING)).thenReturn(List.of(invitation));
         when(invitationMapper.toDto(invitation)).thenReturn(invitationDto);
 
-        var result = invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING, callerId, true);
+        var result = invitationService.getInvitationsForOrganization(orgId, InvitationStatus.PENDING);
 
         assertThat(result).containsExactly(invitationDto);
-        verify(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
     }
 
     @Test
     void shouldRevokeInvitation() {
         var orgId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
         var invitation = pendingInvitation(orgId);
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invitation));
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.of(invitation));
 
-        invitationService.revokeInvitation(inviteId, orgId, userId, true);
+        invitationService.revokeInvitation(inviteId, orgId);
 
         assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.REVOKED);
         verify(invitationRepository).save(invitation);
-        verify(orgAccessGuard).requireOrgAccess(orgId, userId, true);
     }
 
     @Test
     void shouldNotRevokeInvitationOrgMismatch() {
         var orgId = UUID.randomUUID();
-        var otherOrgId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
-        var invitation = pendingInvitation(orgId);
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invitation));
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.empty());
 
-        assertThrows(InvitationNotFoundException.class, () -> invitationService.revokeInvitation(inviteId, otherOrgId, userId, true));
+        assertThrows(InvitationNotFoundException.class, () -> invitationService.revokeInvitation(inviteId, orgId));
         verify(invitationRepository, never()).save(any());
     }
 
     @Test
     void shouldNotRevokeInvitationStatusNotPending() {
         var orgId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
         var invitation = pendingInvitation(orgId);
         invitation.setStatus(InvitationStatus.ACCEPTED);
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invitation));
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.of(invitation));
 
-        assertThrows(InvitationNotPendingException.class, () -> invitationService.revokeInvitation(inviteId, orgId, userId, true));
+        assertThrows(InvitationNotPendingException.class, () -> invitationService.revokeInvitation(inviteId, orgId));
         verify(invitationRepository, never()).save(any());
     }
 
     @Test
     void shouldNotRevokeInvitationInviteNotFound() {
         var orgId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
         var inviteId = UUID.randomUUID();
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.empty());
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.empty());
 
-        assertThrows(InvitationNotFoundException.class, () -> invitationService.revokeInvitation(inviteId, orgId, userId, true));
+        assertThrows(InvitationNotFoundException.class, () -> invitationService.revokeInvitation(inviteId, orgId));
         verify(invitationRepository, never()).save(any());
-    }
-
-    @Test
-    void shouldNotRevokeInvitationNotAdmin() {
-        var orgId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var inviteId = UUID.randomUUID();
-
-        doThrow(new AccessDeniedException("boom")).when(orgAccessGuard).requireOrgAccess(orgId, userId, false);
-
-        assertThrows(AccessDeniedException.class, () -> invitationService.revokeInvitation(inviteId, orgId, userId, false));
-        verifyNoInteractions(invitationRepository);
     }
 
     @Test
     void shouldResendInvitation() {
         var inviteId = UUID.randomUUID();
         var orgId = UUID.randomUUID();
-        var callerId = UUID.randomUUID();
         var newHash = "NEW_HASH";
 
         var invite = pendingInvitation(orgId);
@@ -555,12 +573,12 @@ public class InvitationServiceTest {
                 .senderEmail("sender@domain.com")
                 .build();
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invite));
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.of(invite));
         when(invitationMapper.toDto(invite)).thenReturn(inviteDto);
         when(tokenHasher.generateToken()).thenReturn(token);
         when(tokenHasher.hash(token)).thenReturn(newHash);
 
-        var result = invitationService.resendInvitation(inviteId, orgId, callerId, true);
+        var result = invitationService.resendInvitation(inviteId, orgId);
 
         verify(invitationRepository).save(invitationCaptor.capture());
 
@@ -573,7 +591,6 @@ public class InvitationServiceTest {
         assertThat(saved.getOrgRole()).isEqualTo(OrgRole.MEMBER);
 
         assertThat(result).isEqualTo(inviteDto);
-        verify(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
 
         verify(eventPublisher).publishEvent(eventCaptor.capture());
         var event = eventCaptor.getValue();
@@ -586,59 +603,56 @@ public class InvitationServiceTest {
     void shouldNotResendInvitationNotFound() {
         var inviteId = UUID.randomUUID();
         var orgId = UUID.randomUUID();
-        var callerId = UUID.randomUUID();
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.empty());
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.empty());
 
-        assertThrows(InvitationNotFoundException.class, () -> invitationService.resendInvitation(inviteId, orgId, callerId, true));
+        assertThrows(InvitationNotFoundException.class, () -> invitationService.resendInvitation(inviteId, orgId));
         verify(invitationRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
-        verify(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
     }
 
     @Test
     void shouldNotResendInvitationOrgMismatch() {
         var inviteId = UUID.randomUUID();
         var orgId = UUID.randomUUID();
-        var callerId = UUID.randomUUID();
 
-        var invite = pendingInvitation(UUID.randomUUID());
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.empty());
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invite));
-
-        assertThrows(InvitationNotFoundException.class, () -> invitationService.resendInvitation(inviteId, orgId, callerId, true));
+        assertThrows(InvitationNotFoundException.class, () -> invitationService.resendInvitation(inviteId, orgId));
         verify(invitationRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
-        verify(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
     }
 
     @Test
     void shouldNotResendInvitationNotPending() {
         var inviteId = UUID.randomUUID();
         var orgId = UUID.randomUUID();
-        var callerId = UUID.randomUUID();
 
         var invite = pendingInvitation(orgId);
         invite.setStatus(InvitationStatus.REVOKED);
 
-        when(invitationRepository.findById(inviteId)).thenReturn(Optional.of(invite));
+        when(invitationRepository.findByIdAndOrgId(inviteId, orgId)).thenReturn(Optional.of(invite));
 
-        assertThrows(InvitationNotPendingException.class, () -> invitationService.resendInvitation(inviteId, orgId, callerId, true));
+        assertThrows(InvitationNotPendingException.class, () -> invitationService.resendInvitation(inviteId, orgId));
         verify(invitationRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
-        verify(orgAccessGuard).requireOrgAccess(orgId, callerId, true);
     }
 
     @Test
-    void shouldNotResendInvitationAccessDenied() {
-        var inviteId = UUID.randomUUID();
+    void shouldNotAcceptInvitationExpired() {
         var orgId = UUID.randomUUID();
-        var callerId = UUID.randomUUID();
+        var userId = UUID.randomUUID();
+        var invitation = pendingInvitation(orgId);
+        invitation.setExpiration(LocalDateTime.now().minusDays(1L));
 
-        doThrow(new AccessDeniedException("boom")).when(orgAccessGuard).requireOrgAccess(orgId, callerId, false);
+        when(tokenHasher.hash(token)).thenReturn(hashedToken);
+        when(invitationRepository.findByTokenHash(hashedToken)).thenReturn(Optional.of(invitation));
 
-        assertThrows(AccessDeniedException.class, () -> invitationService.resendInvitation(inviteId, orgId, callerId, false));
-        verifyNoInteractions(invitationRepository, eventPublisher);
+        assertThrows(InvitationNotFoundException.class, () -> invitationService.acceptInvitation(token, userId, invitation.getEmail()));
+        assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.PENDING);
+        verify(membershipRepository, never()).save(any());
+
+
     }
 
     private Invitation pendingInvitation(UUID orgId) {

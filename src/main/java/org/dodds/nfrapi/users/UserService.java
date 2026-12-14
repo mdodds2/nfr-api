@@ -2,6 +2,7 @@ package org.dodds.nfrapi.users;
 
 import lombok.AllArgsConstructor;
 import org.dodds.nfrapi.org.*;
+import org.dodds.nfrapi.report.ReportRepository;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -21,6 +22,8 @@ public class UserService {
     private final UserMapper userMapper;
     private final OrgMembershipMapper membershipMapper;
     private final PasswordEncoder passwordEncoder;
+    private final PersonalOrgService personalOrgService;
+    private final ReportRepository reportRepository;
 
     public List<UserDto> getAllUsers(String sortBy) {
 
@@ -68,23 +71,9 @@ public class UserService {
         var user = userMapper.toEntity(request);
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setRole(Role.USER);
-        userRepository.save(user);
+        var savedUser = userRepository.save(user);
 
-        var firstName = user.getName().trim().split("\\s+", 2)[0];
-        var base = firstName.toLowerCase().replaceAll("[^a-z0-9]+", "-");
-        var personalOrg = Organization.builder()
-                .name("%s'%s Personal Workspace".formatted(firstName, firstName.endsWith("s") ? "" : "s"))
-                .slug("%s-personal-workspace-%s".formatted(base, user.getId().toString().substring(0, 8)))
-                .ownerUserId(user.getId())
-                .build();
-        orgRepository.save(personalOrg);
-
-        var orgMembership = OrgMembership.builder()
-                .user(user)
-                .organization(personalOrg)
-                .orgRole(OrgRole.ORG_ADMIN)
-                .build();
-        membershipRepository.save(orgMembership);
+        personalOrgService.createFor(savedUser);
 
         return userMapper.toDto(user);
     }
@@ -115,7 +104,10 @@ public class UserService {
             }
         }
         membershipRepository.deleteByUserId(user.getId());
-        orgRepository.findByOwnerUserId(id).ifPresent(orgRepository::delete);
+        orgRepository.findByOwnerUserId(id).ifPresent(org -> {
+            reportRepository.deleteByOrgId(org.getId());
+            orgRepository.delete(org);
+        });
         userRepository.delete(user);
     }
 

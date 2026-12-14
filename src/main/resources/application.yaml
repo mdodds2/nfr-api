@@ -1,19 +1,18 @@
-app:
-  frontend-url:  http://localhost:5173
 spring:
   application:
     name: nfr-api
+  profiles:
+    default: dev        # used only when no profile is set
   jwt:
     secret: ${JWT_SECRET}
-    accessTokenExpiration: 3600 # 1 H
-    refreshTokenExpiration: 604800 # 7 days
+    accessTokenExpiration: 3600     # 1 H
+    refreshTokenExpiration: 604800  # 7 days
   datasource:
-    url: jdbc:mysql://localhost:3306/nfr?createDatabaseIfNotExist=true
-    username: nfr
-    password: nfr4dev
-  jpa:
-    show-sql: true
-
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+app:
+  frontend-url: ${FRONTEND_URL}
 logging:
   level:
     org.springframework.security: WARN

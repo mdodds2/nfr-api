@@ -13,6 +13,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class ReportDto {
     private UUID id;
+    private UUID orgId;
     private UUID userId;
     private String userName;
     private String name;

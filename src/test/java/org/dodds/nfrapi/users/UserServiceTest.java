@@ -1,6 +1,7 @@
 package org.dodds.nfrapi.users;
 
 import org.dodds.nfrapi.org.*;
+import org.dodds.nfrapi.report.ReportRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -27,6 +28,12 @@ public class UserServiceTest {
 
     @Mock
     UserRepository userRepository;
+
+    @Mock
+    ReportRepository reportRepository;
+
+    @Mock
+    PersonalOrgService personalOrgService;
 
     @Mock
     OrgRepository orgRepository;
@@ -363,9 +370,11 @@ public class UserServiceTest {
     void shouldRegisterUserInAPersonalOrg() {
         var request = RegisterUserRequest.builder().name("Test User").email("example@test.com").password("NEW").build();
         var user = User.builder().id(UUID.randomUUID()).name("Test User").password("NEW").email("example@test.com").build();
+        var savedUser = User.builder().id(UUID.randomUUID()).name("Test User").password("NEW").email("example@test.com").build();
         var dto = UserDto.builder().id(UUID.randomUUID()).name("Test User").email("example@test.com").build();
 
         when(userRepository.existsByEmail(request.getEmail())).thenReturn(false);
+        when(userRepository.save(user)).thenReturn(savedUser);
         when(passwordEncoder.encode("NEW")).thenReturn("ENCODED");
         when(mapper.toEntity(request)).thenReturn(user);
         when(mapper.toDto(user)).thenReturn(dto);
@@ -377,20 +386,7 @@ public class UserServiceTest {
         assertThat(user.getRole()).isEqualTo(Role.USER);
 
         verify(userRepository).save(user);
-
-        var orgCaptor = ArgumentCaptor.forClass(Organization.class);
-        verify(orgRepository).save(orgCaptor.capture());
-        var org = orgCaptor.getValue();
-        assertThat(org.getOwnerUserId()).isEqualTo(user.getId());
-        assertThat(org.isPersonal()).isTrue();
-        assertThat(org.getName()).isEqualTo("Test's Personal Workspace");
-        assertThat(org.getSlug()).startsWith("test-personal-workspace-");
-
-        var memCaptor = ArgumentCaptor.forClass(OrgMembership.class);
-        verify(membershipRepository).save(memCaptor.capture());
-        assertThat(memCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.ORG_ADMIN);
-        assertThat(memCaptor.getValue().getOrganization()).isSameAs(org);
-        assertThat(memCaptor.getValue().getUser()).isSameAs(user);
+        verify(personalOrgService).createFor(savedUser);
     }
 
     @Test
@@ -400,6 +396,7 @@ public class UserServiceTest {
         var dto = UserDto.builder().id(UUID.randomUUID()).name("Chris Smith").email("example@test.com").build();
 
         when(userRepository.existsByEmail(request.getEmail())).thenReturn(false);
+        when(userRepository.save(user)).thenReturn(user);
         when(passwordEncoder.encode("NEW")).thenReturn("ENCODED");
         when(mapper.toEntity(request)).thenReturn(user);
         when(mapper.toDto(user)).thenReturn(dto);
@@ -411,20 +408,8 @@ public class UserServiceTest {
         assertThat(user.getRole()).isEqualTo(Role.USER);
 
         verify(userRepository).save(user);
+        verify(personalOrgService).createFor(user);
 
-        var orgCaptor = ArgumentCaptor.forClass(Organization.class);
-        verify(orgRepository).save(orgCaptor.capture());
-        var org = orgCaptor.getValue();
-        assertThat(org.getOwnerUserId()).isEqualTo(user.getId());
-        assertThat(org.isPersonal()).isTrue();
-        assertThat(org.getName()).isEqualTo("Chris' Personal Workspace");
-        assertThat(org.getSlug()).startsWith("chris-personal-workspace-");
-
-        var memCaptor = ArgumentCaptor.forClass(OrgMembership.class);
-        verify(membershipRepository).save(memCaptor.capture());
-        assertThat(memCaptor.getValue().getOrgRole()).isEqualTo(OrgRole.ORG_ADMIN);
-        assertThat(memCaptor.getValue().getOrganization()).isSameAs(org);
-        assertThat(memCaptor.getValue().getUser()).isSameAs(user);
     }
 
     @Test
@@ -435,7 +420,7 @@ public class UserServiceTest {
 
         assertThrows(DuplicateUserException.class, () -> userService.registerUser(request));
         verify(userRepository, never()).save(any());
-        verifyNoInteractions(orgRepository, membershipRepository);
+        verify(personalOrgService, never()).createFor(any());
     }
 
     @Test

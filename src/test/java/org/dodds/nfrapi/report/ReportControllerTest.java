@@ -3,15 +3,18 @@ package org.dodds.nfrapi.report;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.dodds.nfrapi.authentication.JwtService;
 import org.dodds.nfrapi.authentication.UserPrincipal;
+import org.dodds.nfrapi.org.OrgAccessGuard;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,7 +30,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(ReportController.class)
 @AutoConfigureMockMvc(addFilters = false)   // skip JWT/security filters for now
+@Import(ReportControllerTest.MethodSecurityConfig.class)
 public class ReportControllerTest {
+
+    @TestConfiguration
+    @EnableMethodSecurity
+    static class MethodSecurityConfig { }
 
     @Autowired
     MockMvc mockMvc;
@@ -38,12 +46,20 @@ public class ReportControllerTest {
     @MockitoBean
     ReportService reportService;
 
+    @MockitoBean(name = "orgAccessGuard")
+    OrgAccessGuard orgAccessGuard;
+
     @MockitoBean
     JwtService jwtService;   // JwtAuthenticationFilter is a @Component and needs it
 
+    private final UUID userId = UUID.randomUUID();
+    //private final String userEmail = "test.user@domain.com";
+
     @BeforeEach
     void setUp() {
-        SecurityContextHolder.getContext().setAuthentication(getTestAuthToken("USER"));
+        loginAs(userId, "test.user@domain.com");
+        when(orgAccessGuard.isMember(any(), any())).thenReturn(true);
+        when(orgAccessGuard.isAdmin(any(), any())).thenReturn(true);
     }
     
     @AfterEach
@@ -62,62 +78,52 @@ public class ReportControllerTest {
     }
 
     @Test
-    void shouldGetAllReports() throws Exception {
-
-        var report1 = ReportDto.builder().id(UUID.randomUUID()).name("Report 1").build();
-        var report2 = ReportDto.builder().id(UUID.randomUUID()).name("Report 2").build();
-        var report3 = ReportDto.builder().id(UUID.randomUUID()).name("Report 3").build();
-
-        when(reportService.getAllReports(any(),eq(""))).thenReturn(List.of(report1, report2, report3));
-
-        mockMvc.perform(get("/reports"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].id").value(report1.getId().toString()))
-                .andExpect(jsonPath("$[1].id").value(report2.getId().toString()))
-                .andExpect(jsonPath("$[2].id").value(report3.getId().toString()));
-    }
-
-    @Test
     void shouldGetAReport() throws Exception {
+        var orgId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var userEmail = "test.user@domain.com";
         var reportDto = ReportDto.builder().id(reportId).name("Report 1").build();
 
-        when(reportService.getReport(reportId, userId)).thenReturn(reportDto);
+        when(reportService.getReport(orgId, reportId)).thenReturn(reportDto);
 
-        loginAs(userId, userEmail);
-        mockMvc.perform((get("/reports/{id}", reportId)))
+        mockMvc.perform((get("/organizations/{orgId}/reports/{id}", orgId, reportId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(reportId.toString()));
     }
 
     @Test
-    void shouldGetAllReportsForAUser() throws Exception {
+    void shouldGetAllReportsForAnOrg() throws Exception {
         var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var email = "test.user@domain.com";
+        var orgId = UUID.randomUUID();
         var reportDto = ReportDto.builder().id(reportId).name("Report 1").build();
 
-        when(reportService.getAllReports(eq(userId), any())).thenReturn(List.of(reportDto));
+        when(reportService.getAllReportsForOrg(orgId, "name")).thenReturn(List.of(reportDto));
 
-        loginAs(userId, email);
-        mockMvc.perform((get("/reports")))
+        mockMvc.perform((get("/organizations/{orgId}/reports", orgId).param("sort", "name")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(reportId.toString()));
+    }
+
+    @Test
+    void shouldGetAllReportsForAnOrgDefaultSort() throws Exception {
+        var reportId = UUID.randomUUID();
+        var orgId = UUID.randomUUID();
+        var reportDto = ReportDto.builder().id(reportId).name("Report 1").build();
+
+        when(reportService.getAllReportsForOrg(orgId, "")).thenReturn(List.of(reportDto));
+
+        mockMvc.perform((get("/organizations/{orgId}/reports", orgId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(reportId.toString()));
     }
 
     @Test
     void shouldNotGetAReportNotFound() throws Exception {
+        var orgId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var email = "test.user@domain.com";
 
-        loginAs(userId, email);
-        when(reportService.getReport(reportId, userId)).thenThrow(new ReportNotFoundException());
+        when(reportService.getReport(orgId, reportId)).thenThrow(new ReportNotFoundException());
 
-        mockMvc.perform((get("/reports/{id}", reportId)))
+        mockMvc.perform((get("/organizations/{orgId}/reports/{id}", orgId, reportId)))
                 .andExpect(status().isNotFound());
     }
 
@@ -129,30 +135,32 @@ public class ReportControllerTest {
                         .build();
 
         var id = UUID.randomUUID();
+        var orgId = UUID.randomUUID();
         var dto = ReportDto.builder()
                         .id(id)
                         .name("report1")
                         .description("some description")
                         .build();
 
-        when(reportService.createReport(any(), any())).thenReturn(dto);
+        when(reportService.createReport(orgId, userId, request)).thenReturn(dto);
 
-        mockMvc.perform((post("/reports")
+        mockMvc.perform((post("/organizations/{orgId}/reports", orgId)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(request))))
                 .andExpect(status().isCreated())
-                .andExpect(header().string("Location", endsWith("/reports/" + id)))
+                .andExpect(header().string("Location", endsWith("/organizations/" + orgId + "/reports/" + id)))
                 .andExpect(jsonPath("$.id").value(id.toString()));
     }
 
     @Test
     void shouldNotCreateAReportInvalidRequest() throws Exception {
+        var orgId = UUID.randomUUID();
         var request = CreateReportRequest.builder().description("no name or user").build();
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/organizations/{orgId}/reports", orgId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
-        verify(reportService, never()).createReport(any(), any());
+        verify(reportService, never()).createReport(any(), any(), any());
     }
 
     @Test
@@ -162,9 +170,9 @@ public class ReportControllerTest {
                 .description("some description")
                 .build();
 
-        when(reportService.createReport(any(),any())).thenThrow(new DuplicateReportException());
+        when(reportService.createReport(any(), any(),any())).thenThrow(new DuplicateReportException());
 
-        mockMvc.perform((post("/reports")
+        mockMvc.perform((post("/organizations/{orgId}/reports", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request))))
                 .andExpect(status().isConflict());
@@ -172,12 +180,12 @@ public class ReportControllerTest {
 
     @Test
     void shouldUpdateAReport() throws Exception {
-        var userId = UUID.randomUUID();
         var request = UpdateReportRequest.builder()
                 .name("report1")
                 .description("some description changed")
                 .build();
 
+        var orgId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
         var dto = ReportDto.builder()
                 .id(reportId)
@@ -186,9 +194,9 @@ public class ReportControllerTest {
                 .description("some description changed")
                 .build();
 
-        when(reportService.updateReport(eq(reportId), any(), any())).thenReturn(dto);
+        when(reportService.updateReport(eq(orgId), eq(reportId), any())).thenReturn(dto);
 
-        mockMvc.perform(put("/reports/{id}", reportId)
+        mockMvc.perform(put("/organizations/{orgId}/reports/{id}", orgId, reportId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -202,11 +210,12 @@ public class ReportControllerTest {
                 .description("some description changed")
                 .build();
 
+        var orgId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
 
-        when(reportService.updateReport(eq(reportId), any(), any())).thenThrow(new ReportNotFoundException());
+        when(reportService.updateReport(eq(orgId), eq(reportId), any())).thenThrow(new ReportNotFoundException());
 
-        mockMvc.perform(put("/reports/{id}", reportId)
+        mockMvc.perform(put("/organizations/{orgId}/reports/{id}", orgId, reportId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound());
@@ -214,10 +223,11 @@ public class ReportControllerTest {
 
     @Test
     void shouldNotUpdateAReportBadRequest() throws Exception {
+        var orgId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
         var request = UpdateReportRequest.builder().build();
 
-        mockMvc.perform(put("/reports/{id}", reportId)
+        mockMvc.perform(put("/organizations/{orgId}/reports/{reportId}", orgId, reportId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
@@ -227,24 +237,23 @@ public class ReportControllerTest {
     @Test
     void shouldDeleteReport() throws Exception {
         var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
+        var orgId = UUID.randomUUID();
+
         doNothing().when(reportService).deleteReport(reportId, userId);
-        mockMvc.perform(delete("/reports/{id}", reportId)
-                )
+
+        mockMvc.perform(delete("/organizations/{orgId}/reports/{id}", orgId, reportId))
                 .andExpect(status().isNoContent());
         verify(reportService).deleteReport(any(), any());
     }
 
     @Test
     void shouldNotDeleteReportNotFound() throws Exception {
+        var orgId = UUID.randomUUID();
         var reportId = UUID.randomUUID();
-        var userId = UUID.randomUUID();
-        var userEmail = "test.user@domain.com";
 
-        doThrow(new ReportNotFoundException()).when(reportService).deleteReport(reportId, userId);
+        doThrow(new ReportNotFoundException()).when(reportService).deleteReport(orgId, reportId);
 
-        loginAs(userId, userEmail);
-        mockMvc.perform(delete("/reports/{id}", reportId))
+        mockMvc.perform(delete("/organizations/{orgId}/reports/{id}", orgId, reportId))
                 .andExpect(status().isNotFound());
         verify(reportService).deleteReport(any(), any());
     }
@@ -256,11 +265,11 @@ public class ReportControllerTest {
                 .description("some description")
                 .build();
 
-        mockMvc.perform((post("/reports")
+        mockMvc.perform((post("/organizations/{orgId}/reports", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request))))
                 .andExpect(status().isBadRequest());
-        verify(reportService, never()).createReport(any(), any());
+        verify(reportService, never()).createReport(any(), any(), any());
     }
 
     @Test
@@ -270,9 +279,10 @@ public class ReportControllerTest {
                 .description("some description")
                 .build();
 
-        var id = UUID.randomUUID();
+        var orgId = UUID.randomUUID();
+        var reportId = UUID.randomUUID();
 
-        mockMvc.perform((put("/reports/{id}", id)
+        mockMvc.perform((put("/organizations/{orgId}/reports/{id}", orgId, reportId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request))))
                 .andExpect(status().isBadRequest());
@@ -286,13 +296,13 @@ public class ReportControllerTest {
                 .description("")
                 .build();
 
-        mockMvc.perform((post("/reports")
+        mockMvc.perform((post("/organizations/{orgId}/reports", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("description: must not be blank"));
 
-        verify(reportService, never()).createReport(any(), any());
+        verify(reportService, never()).createReport(any(), any(), any());
     }
 
     @Test
@@ -302,21 +312,26 @@ public class ReportControllerTest {
                 .description("")
                 .build();
 
-        var id = UUID.randomUUID();
+        var orgId = UUID.randomUUID();
+        var reportId = UUID.randomUUID();
 
-        mockMvc.perform((put("/reports/{id}", id)
+        mockMvc.perform((put("/organizations/{orgId}/reports/{id}", orgId, reportId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request))))
                 .andExpect(status().isBadRequest());
         verify(reportService, never()).updateReport(any(), any(), any());
     }
 
-    private UsernamePasswordAuthenticationToken getTestAuthToken(String role) {
-        return new UsernamePasswordAuthenticationToken(
-                new UserPrincipal(UUID.randomUUID(), "test.user@domain.com"),
-                null,
-                List.of(new SimpleGrantedAuthority("ROLE_" + role))
-        );
-    }
+    @Test
+    void shouldNotGetAReportForbidden() throws Exception {
+        var orgId = UUID.randomUUID();
+        var reportId = UUID.randomUUID();
 
+        when(orgAccessGuard.isMember(eq(orgId), any())).thenReturn(false);
+
+        mockMvc.perform((get("/organizations/{orgId}/reports/{id}", orgId, reportId)))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(reportService);
+    }
 }

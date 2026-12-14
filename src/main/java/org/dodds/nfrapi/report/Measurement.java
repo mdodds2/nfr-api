@@ -2,7 +2,8 @@ package org.dodds.nfrapi.report;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.GeneratedColumn;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -14,13 +15,11 @@ import java.util.UUID;
 @AllArgsConstructor
 @Builder
 @Table(name = "measurements")
-@EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Measurement {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id")
-    @EqualsAndHashCode.Include
     private UUID id;
 
     @Column(name = "requirementId")
@@ -56,15 +55,15 @@ public class Measurement {
     @Column(name = "notes")
     private String notes;
 
-    @GeneratedColumn(value = "CURRENT_TIMESTAMP")
-    @Column(name = "created_at", insertable = false, updatable = false, nullable = false)
+    @CreationTimestamp
+    @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdMoment;
 
-    @GeneratedColumn(value = "CURRENT_TIMESTAMP")
-    @Column(name = "updated_at", insertable = false, updatable = false, nullable = false)
+    @UpdateTimestamp
+    @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedMoment;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "report_id")
     private Report report;
 }
